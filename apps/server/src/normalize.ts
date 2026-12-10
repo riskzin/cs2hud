@@ -1,0 +1,672 @@
+import {
+  CT_COLOR,
+  T_COLOR,
+  emptyGrenades,
+  mapDisplayName,
+  type BombState,
+  type BombStatus,
+  type GrenadeKind,
+  type Grenades,
+  type GsiPayload,
+  type HudState,
+  type MatchFormat,
+  type Phase,
+  type PlayerState,
+  type Side,
+  type TeamState,
+  type VetoStep,
+  type Weapon,
+  type WeaponKind,
+  type WorldGrenade,
+  type WorldGrenadeType,
+  type WorldPosition,
+} from '@cs2-hud/shared';
+import {
+  calibrationFor,
+  inferBombSite,
+  radarAngle,
+  radarPoint,
+} from './maps';
+
+type AnyRecord = Record<string, any>;
+export type TeamAssignment = Record<string, 'a' | 'b'>;
+
+const WEAPON_ORDER: Record<WeaponKind, number> = {
+  rifle: 0,
+  sniper: 1,
+  smg: 2,
+  lmg: 3,
+  shotgun: 4,
+  pistol: 5,
+  grenade: 6,
+  knife: 7,
+  c4: 8,
+  other: 9,
+};
+
+const GRENADE_BY_NAME: Record<string, GrenadeKind> = {
+  'Smoke Grenade': 'smoke',
+  'weapon_smokegrenade': 'smoke',
+  Flashbang: 'flash',
+  weapon_flashbang: 'flash',
+  'High Explosive Grenade': 'he',
+  weapon_hegrenade: 'he',
+  Molotov: 'molotov',
+  weapon_molotov: 'molotov',
+  'Incendiary Grenade': 'molotov',
+  weapon_incgrenade: 'molotov',
+  'Decoy Grenade': 'decoy',
+  weapon_decoy: 'decoy',
+};
+
+/*
+ * Live CS2 sends internal weapon ids (`weapon_m4a1_silencer`), while older
+ * fixture payloads used display names. Map both to the label operators see.
+ */
+const WEAPON_DISPLAY_NAMES: Record<string, string> = {
+  weapon_ak47: 'AK-47',
+  weapon_aug: 'AUG',
+  weapon_awp: 'AWP',
+  weapon_bizon: 'PP-Bizon',
+  weapon_cz75a: 'CZ75-Auto',
+  weapon_decoy: 'Decoy Grenade',
+  weapon_deagle: 'Desert Eagle',
+  weapon_elite: 'Dual Berettas',
+  weapon_famas: 'FAMAS',
+  weapon_fiveseven: 'Five-SeveN',
+  weapon_flashbang: 'Flashbang',
+  weapon_g3sg1: 'G3SG1',
+  weapon_galilar: 'Galil AR',
+  weapon_glock: 'Glock-18',
+  weapon_hegrenade: 'High Explosive Grenade',
+  weapon_hkp2000: 'P2000',
+  weapon_incgrenade: 'Incendiary Grenade',
+  weapon_m249: 'M249',
+  weapon_m4a1: 'M4A4',
+  weapon_m4a1_silencer: 'M4A1-S',
+  weapon_mac10: 'MAC-10',
+  weapon_mag7: 'MAG-7',
+  weapon_molotov: 'Molotov',
+  weapon_mp5sd: 'MP5-SD',
+  weapon_mp7: 'MP7',
+  weapon_mp9: 'MP9',
+  weapon_negev: 'Negev',
+  weapon_nova: 'Nova',
+  weapon_p250: 'P250',
+  weapon_p90: 'P90',
+  weapon_revolver: 'R8 Revolver',
+  weapon_sawedoff: 'Sawed-Off',
+  weapon_scar20: 'SCAR-20',
+  weapon_sg556: 'SG 553',
+  weapon_smokegrenade: 'Smoke Grenade',
+  weapon_ssg08: 'SSG 08',
+  weapon_taser: 'Zeus x27',
+  weapon_tec9: 'Tec-9',
+  weapon_ump45: 'UMP-45',
+  weapon_usp_silencer: 'USP-S',
+  weapon_xm1014: 'XM1014',
+};
+
+function weaponDisplayName(name: string): string {
+  const mapped = WEAPON_DISPLAY_NAMES[name];
+  if (mapped) return mapped;
+  if (!name.startsWith('weapon_')) return name;
+  return name
+    .replace(/^weapon_/, '')
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+/* ------------------------------------------------------------------ *
+ * Primitive coercion
+ * ------------------------------------------------------------------ */
+
+function str(value: unknown, fallback = ''): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return fallback;
+}
+
+function num(value: unknown, fallback = 0): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function optionalNum(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function bool(value: unknown): boolean {
+  return value === true || value === 1 || value === '1';
+}
+
+function parsePosition(value: unknown): WorldPosition | undefined {
+  if (typeof value !== 'string') return undefined;
+  const parts = value.split(',').map((part) => Number(part.trim()));
+  if (parts.length < 3 || parts.some((part) => !Number.isFinite(part))) {
+    return undefined;
+  }
+  return { x: parts[0], y: parts[1], z: parts[2] };
+}
+
+/**
+ * GSI `forward` is a unit vector ("-0.80, -0.53, -0.28"), not a yaw angle.
+ * Convert it to the radar rotation used by the overlay.
+ */
+function headingFromForward(value: unknown): number | undefined {
+  const forward = parsePosition(value);
+  if (!forward) return undefined;
+  const yaw = (Math.atan2(forward.y, forward.x) * 180) / Math.PI;
+  return radarAngle(yaw);
+}
+
+/* ------------------------------------------------------------------ *
+ * Weapons and grenades
+ * ------------------------------------------------------------------ */
+
+function weaponKind(type: string, name: string): WeaponKind {
+  const haystack = `${type} ${name}`.toLowerCase();
+  if (haystack.includes('sniper')) return 'sniper';
+  if (haystack.includes('submachine') || haystack.includes('smg')) return 'smg';
+  if (haystack.includes('machine gun') || haystack.includes('lmg')) return 'lmg';
+  if (haystack.includes('shotgun')) return 'shotgun';
+  if (haystack.includes('rifle')) return 'rifle';
+  if (haystack.includes('pistol')) return 'pistol';
+  if (haystack.includes('knife')) return 'knife';
+  if (haystack.includes('grenade')) return 'grenade';
+  if (haystack.includes('c4') || haystack.includes('bomb')) return 'c4';
+  return 'other';
+}
+
+function readWeapons(raw: AnyRecord | undefined): Weapon[] {
+  if (!raw || typeof raw !== 'object') return [];
+
+  const weapons: Weapon[] = [];
+
+  for (const value of Object.values(raw)) {
+    if (!value || typeof value !== 'object') continue;
+    const entry = value as AnyRecord;
+    const name = weaponDisplayName(str(entry.name));
+    if (!name) continue;
+
+    const kind = weaponKind(str(entry.type), name);
+    if (kind === 'knife' || kind === 'c4') continue;
+
+    weapons.push({
+      name,
+      kind,
+      ammo: optionalNum(entry.ammo_clip),
+      reserve: optionalNum(entry.ammo_reserve),
+    });
+  }
+
+  return weapons.sort((a, b) => WEAPON_ORDER[a.kind] - WEAPON_ORDER[b.kind]);
+}
+
+function readGrenades(weapons: Weapon[]): Grenades {
+  const grenades = emptyGrenades();
+  for (const weapon of weapons) {
+    const kind = GRENADE_BY_NAME[weapon.name];
+    if (kind) grenades[kind] += 1;
+  }
+  return grenades;
+}
+
+/* ------------------------------------------------------------------ *
+ * Players and teams
+ * ------------------------------------------------------------------ */
+
+function readPlayer(
+  steamId: string,
+  raw: AnyRecord,
+  fallbackTeam: Side,
+): PlayerState {
+  const state = (raw.state ?? {}) as AnyRecord;
+  const matchStats = (raw.match_stats ?? {}) as AnyRecord;
+  const health = num(state.health, 0);
+  const weapons = readWeapons(raw.weapons as AnyRecord | undefined);
+  const team: Side =
+    raw.team === 'T' ? 'T' : raw.team === 'CT' ? 'CT' : fallbackTeam;
+
+  return {
+    steamId,
+    name: str(raw.name, steamId),
+    team,
+    observerSlot: num(raw.observer_slot, 0),
+    alive: health > 0,
+    health,
+    armor: num(state.armor, 0),
+    helmet: bool(state.helmet),
+    money: num(state.money, 0),
+    equipValue: num(state.equip_value, 0),
+    kills: num(matchStats.kills, 0),
+    assists: num(matchStats.assists, 0),
+    deaths: num(matchStats.deaths, 0),
+    adr: 0, // GSI does not expose ADR; derived server-side in a later phase.
+    roundKills: num(state.round_kills, 0),
+    roundDamage: num(state.round_totaldmg, 0),
+    hasDefuseKit: bool(state.defusekit),
+    weapons,
+    grenades: readGrenades(weapons),
+    worldPosition: parsePosition(raw.position),
+    flashed: num(state.flashed, 0),
+  };
+}
+
+function majoritySide(players: PlayerState[], fallback: Side): Side {
+  if (players.length === 0) return fallback;
+  const ct = players.filter((player) => player.team === 'CT').length;
+  const t = players.length - ct;
+  if (ct === t) return fallback;
+  return ct > t ? 'CT' : 'T';
+}
+
+function shortNameFor(name: string, fallback: string): string {
+  const cleaned = name.replace(/[^A-Za-z0-9]/g, '');
+  if (!cleaned) return fallback;
+  if (name.trim().length <= 4) return name.trim().toUpperCase();
+  return cleaned.slice(0, 3).toUpperCase();
+}
+
+function teamNameForSide(
+  rawMap: AnyRecord,
+  side: Side,
+  previousName: string | undefined,
+): string {
+  const rawName = str(
+    side === 'CT' ? rawMap.team_ct?.name : rawMap.team_t?.name,
+  ).trim();
+  const generic = ['ct', 't', 'counter-terrorists', 'terrorists'];
+
+  if (rawName && !generic.includes(rawName.toLowerCase())) return rawName;
+  if (previousName && !['CT', 'T'].includes(previousName)) return previousName;
+  return side;
+}
+
+function scoreForSide(rawMap: AnyRecord, side: Side): number {
+  return num(side === 'CT' ? rawMap.team_ct?.score : rawMap.team_t?.score, 0);
+}
+
+function seriesWinsForSide(rawMap: AnyRecord, side: Side): number | undefined {
+  const team = side === 'CT' ? rawMap.team_ct : rawMap.team_t;
+  return optionalNum(team?.matches_won_this_series);
+}
+
+/** CS2 loss bonus: 1400, 1900, 2400, 2900, 3400 for 0–4+ straight losses. */
+function lossBonusForSide(rawMap: AnyRecord, side: Side): number {
+  const team = side === 'CT' ? rawMap.team_ct : rawMap.team_t;
+  const streak = Math.min(4, Math.max(0, num(team?.consecutive_round_losses, 0)));
+  return 1400 + streak * 500;
+}
+
+function makeTeam(
+  id: 'a' | 'b',
+  name: string,
+  side: Side,
+  score: number,
+  players: PlayerState[],
+  previousTeam: TeamState | undefined,
+  seriesScore: number | undefined,
+  lossBonus: number,
+): TeamState {
+  const sorted = [...players].sort(
+    (a, b) => a.observerSlot - b.observerSlot,
+  );
+
+  return {
+    id,
+    name,
+    shortName: shortNameFor(name, id.toUpperCase()),
+    // Colors follow the current side so halftime swaps blue/yellow with CT/T.
+    color: side === 'CT' ? CT_COLOR : T_COLOR,
+    side,
+    score,
+    seriesScore: seriesScore ?? previousTeam?.seriesScore ?? 0,
+    logo: previousTeam?.logo,
+    players: sorted,
+    money: sorted.reduce((sum, player) => sum + (player.money ?? 0), 0),
+    equipValue: sorted.reduce(
+      (sum, player) => sum + (player.equipValue ?? 0),
+      0,
+    ),
+    lossBonus,
+    alive: sorted.filter((player) => player.alive).length,
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * Bombs and phases
+ * ------------------------------------------------------------------ */
+
+function normalizePhase(value: string): Phase {
+  switch (value.toLowerCase()) {
+    case 'freezetime':
+      return 'freezetime';
+    case 'live':
+    case 'bomb':
+    case 'defuse':
+      return 'live';
+    case 'over':
+      return 'over';
+    case 'gameover':
+      return 'gameover';
+    case 'paused':
+    case 'timeout':
+    case 'timeout_ct':
+    case 'timeout_t':
+      return 'paused';
+    default:
+      return 'unknown';
+  }
+}
+
+function normalizeBomb(value: string): BombStatus {
+  const normalized = value.toLowerCase();
+  if (
+    normalized === 'carried' ||
+    normalized === 'planted' ||
+    normalized === 'defused' ||
+    normalized === 'exploded' ||
+    normalized === 'dropped'
+  ) {
+    return normalized;
+  }
+  return 'unknown';
+}
+
+/** GSI entity type aliases -> normalized radar type. */
+const WORLD_GRENADE_TYPES: Record<
+  string,
+  Exclude<WorldGrenadeType, 'other'>
+> = {
+  smoke: 'smoke',
+  inferno: 'inferno',
+  incgrenade: 'inferno',
+  firebomb: 'firebomb',
+  molotov: 'firebomb',
+  incendiary: 'firebomb',
+  flashbang: 'flash',
+  flash: 'flash',
+  frag: 'he',
+  hegrenade: 'he',
+  he: 'he',
+  decoy: 'decoy',
+};
+
+/**
+ * GSI `grenades` (enabled with `allgrenades`) lists world grenade entities:
+ * smoke, inferno (with flame positions), firebombs and in-flight utility.
+ * Dropped defuse kits and weapons are not exposed at all.
+ */
+function readWorldGrenades(
+  raw: Record<string, AnyRecord>,
+  players: PlayerState[],
+  calibration: ReturnType<typeof calibrationFor>,
+): WorldGrenade[] {
+  if (!calibration) return [];
+
+  const sideBySteam = new Map(players.map((player) => [player.steamId, player.team]));
+  const grenades: WorldGrenade[] = [];
+
+  for (const [id, entity] of Object.entries(raw)) {
+    const type = WORLD_GRENADE_TYPES[str(entity?.type).toLowerCase()];
+    if (!type) continue;
+
+    const position = parsePosition(entity.position);
+    if (!position) continue;
+
+    const velocity = parsePosition(entity.velocity);
+    const inFlight =
+      Boolean(velocity) &&
+      (velocity!.x !== 0 || velocity!.y !== 0 || velocity!.z !== 0);
+
+    const point = radarPoint(calibration, position);
+    const side = sideBySteam.get(str(entity.owner));
+
+    if (type === 'inferno') {
+      const flames: Array<{ x: number; y: number }> = [];
+      for (const value of Object.values(
+        (entity.flames ?? {}) as Record<string, unknown>,
+      )) {
+        const flame = parsePosition(value);
+        if (flame) flames.push(radarPoint(calibration, flame));
+        if (flames.length >= 80) break;
+      }
+      grenades.push({ id, type, side, ...point, flames });
+    } else {
+      grenades.push({ id, type, side, ...point, inFlight });
+    }
+  }
+
+  return grenades;
+}
+
+/* ------------------------------------------------------------------ *
+ * Main normalizer
+ * ------------------------------------------------------------------ */
+
+export interface NormalizeResult {
+  state: HudState;
+  assignment: TeamAssignment;
+}
+
+export function normalizeGsi(
+  raw: GsiPayload,
+  previous: HudState | null,
+  previousAssignment: TeamAssignment = {},
+): NormalizeResult {
+  const rawMap = (raw.map ?? {}) as AnyRecord;
+  const rawRound = (raw.round ?? {}) as AnyRecord;
+  const rawPlayer = (raw.player ?? {}) as AnyRecord;
+  const rawBomb = (raw.bomb ?? {}) as AnyRecord;
+  const rawPhase = (raw.phase_countdowns ?? {}) as AnyRecord;
+  const rawAll = (raw.allplayers ?? {}) as Record<string, AnyRecord>;
+
+  const rawPlayers: Record<string, AnyRecord> =
+    Object.keys(rawAll).length > 0
+      ? rawAll
+      : Object.keys(rawPlayer).length > 0
+        ? { [str(rawPlayer.steamid, 'focus')]: rawPlayer }
+        : {};
+
+  /*
+   * CS2 sends heartbeat/transition packets with no player data (observed at
+   * demo startup and between maps). Rebuilding from those would blank the
+   * whole HUD, so keep the last good snapshot instead.
+   */
+  if (Object.keys(rawPlayers).length === 0 && previous) {
+    return { state: previous, assignment: previousAssignment };
+  }
+
+  const mapName = str(rawMap.name, previous?.match.mapName ?? 'de_unknown');
+  const calibration = calibrationFor(mapName);
+
+  /*
+   * Team identity is sticky. We assign each SteamID to team A or B once,
+   * then keep that assignment across halftime side swaps. This prevents
+   * the left/right strips from swapping when CT/T switch.
+   */
+  const assignment: TeamAssignment = { ...previousAssignment };
+  const firstAssignment = Object.keys(previousAssignment).length === 0;
+
+  for (const [steamId, rawP] of Object.entries(rawPlayers)) {
+    if (assignment[steamId]) continue;
+
+    const side: Side = rawP.team === 'T' ? 'T' : 'CT';
+
+    if (firstAssignment) {
+      assignment[steamId] = side === 'CT' ? 'a' : 'b';
+      continue;
+    }
+
+    const aSide = previous?.teams.a.side ?? 'CT';
+    const bSide = previous?.teams.b.side ?? 'T';
+    assignment[steamId] =
+      side === aSide ? 'a' : side === bSide ? 'b' : side === 'CT' ? 'a' : 'b';
+  }
+
+  const players = Object.entries(rawPlayers).map(([steamId, rawP]) => {
+    const player = readPlayer(steamId, rawP, 'CT');
+    if (calibration && player.worldPosition) {
+      const heading = headingFromForward(rawP.forward);
+      player.radar = {
+        ...radarPoint(calibration, player.worldPosition),
+        ...(heading !== undefined ? { angle: heading } : {}),
+      };
+    }
+    return player;
+  });
+
+  const grenades = readWorldGrenades(
+    (raw.grenades ?? {}) as Record<string, AnyRecord>,
+    players,
+    calibration,
+  );
+
+  const aPlayers = players.filter((player) => assignment[player.steamId] === 'a');
+  const bPlayers = players.filter((player) => assignment[player.steamId] === 'b');
+
+  const aSide = majoritySide(aPlayers, previous?.teams.a.side ?? 'CT');
+  const bSide: Side = aSide === 'CT' ? 'T' : 'CT';
+
+  const aName = teamNameForSide(rawMap, aSide, previous?.teams.a.name);
+  const bName = teamNameForSide(rawMap, bSide, previous?.teams.b.name);
+
+  const teamA = makeTeam(
+    'a',
+    aName,
+    aSide,
+    scoreForSide(rawMap, aSide),
+    aPlayers,
+    previous?.teams.a,
+    seriesWinsForSide(rawMap, aSide),
+    lossBonusForSide(rawMap, aSide),
+  );
+  const teamB = makeTeam(
+    'b',
+    bName,
+    bSide,
+    scoreForSide(rawMap, bSide),
+    bPlayers,
+    previous?.teams.b,
+    seriesWinsForSide(rawMap, bSide),
+    lossBonusForSide(rawMap, bSide),
+  );
+
+  const focusFromPacket = str(rawPlayer.steamid);
+  const focusCandidates = [
+    focusFromPacket,
+    previous?.focusSteamId ?? '',
+  ];
+  let focusSteamId = focusCandidates.find(
+    (candidate) =>
+      candidate && players.some((player) => player.steamId === candidate),
+  );
+
+  if (!focusSteamId) {
+    const fallback =
+      aPlayers.find((player) => player.alive) ??
+      bPlayers.find((player) => player.alive) ??
+      aPlayers[0] ??
+      bPlayers[0] ??
+      players[0];
+    focusSteamId = fallback?.steamId;
+  }
+
+  const round = num(
+    rawMap.round,
+    num(rawRound.round, previous?.round ?? 0),
+  );
+  const maxRounds = Math.max(
+    1,
+    num(rawMap.num_rounds, previous?.maxRounds ?? 24),
+  );
+  const phase = normalizePhase(
+    str(rawPhase.phase, str(rawRound.phase, 'unknown')),
+  );
+  const phaseEndsIn = Math.max(0, num(rawPhase.phase_ends_in, 0));
+
+  const bombStatus = normalizeBomb(str(rawBomb.state, 'unknown'));
+  const bombCarrier = players.find(
+    (player) => player.steamId === str(rawBomb.player),
+  );
+  const bombWorld =
+    parsePosition(rawBomb.position) ?? bombCarrier?.worldPosition;
+
+  const bomb: BombState = {
+    state: bombStatus,
+    countdown: Math.max(0, num(rawBomb.countdown, 0)),
+    ...(calibration && bombWorld
+      ? {
+          radar: radarPoint(calibration, bombWorld),
+          // GSI does not expose the planted site; infer it from the bomb
+          // position against the map's bombsite volumes.
+          ...(bombStatus === 'planted'
+            ? { site: inferBombSite(calibration, bombWorld) }
+            : {}),
+        }
+      : {}),
+  };
+
+  const previousMatch = previous?.match;
+  const veto: VetoStep[] = previousMatch?.veto ?? [];
+
+  /*
+   * Live packets carry the series shape: num_matches_to_win_series (1/2/3)
+   * and per-team matches_won_this_series. Use them when present, but let the
+   * control plane's persisted values win when the field is missing.
+   */
+  const matchesToWin = optionalNum(rawMap.num_matches_to_win_series);
+  const formatFromGsi: MatchFormat | undefined =
+    matchesToWin === 1
+      ? 'BO1'
+      : matchesToWin === 2
+        ? 'BO3'
+        : matchesToWin === 3
+          ? 'BO5'
+          : undefined;
+
+  const mapChanged = Boolean(previousMatch && previousMatch.mapName !== mapName);
+  const format = formatFromGsi ?? previousMatch?.format ?? 'BO1';
+  // A BO1 has no second map; only series formats advance on a map change.
+  const mapNumber =
+    format === 'BO1'
+      ? 1
+      : previousMatch
+        ? mapChanged
+          ? previousMatch.mapNumber + 1
+          : previousMatch.mapNumber
+        : 1;
+
+  return {
+    assignment,
+    state: {
+      source: 'gsi',
+      updatedAt: Date.now(),
+      round,
+      maxRounds,
+      phase,
+      phaseEndsIn,
+      focusSteamId,
+      teams: { a: teamA, b: teamB },
+      match: {
+        format,
+        mapName,
+        mapDisplayName: mapDisplayName(mapName),
+        mapNumber,
+        leftTeamId: previousMatch?.leftTeamId ?? 'a',
+        veto,
+      },
+      bomb,
+      roundHistory: previous?.roundHistory ?? [],
+      grenades,
+    },
+  };
+}

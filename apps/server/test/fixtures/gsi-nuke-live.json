@@ -1,0 +1,749 @@
+{
+  "provider": {
+    "name": "Counter-Strike: Global Offensive",
+    "appid": 730,
+    "version": 14201
+  },
+  "map": {
+    "mode": "competitive",
+    "name": "de_nuke",
+    "phase": "live",
+    "round": 2,
+    "team_ct": {
+      "score": 2,
+      "name": "AURORA",
+      "consecutive_round_losses": 0,
+      "timeouts_remaining": 3,
+      "matches_won_this_series": 0
+    },
+    "team_t": {
+      "score": 0,
+      "name": "VANTA",
+      "consecutive_round_losses": 3,
+      "timeouts_remaining": 3,
+      "matches_won_this_series": 0
+    },
+    "num_matches_to_win_series": 1
+  },
+  "round": {
+    "phase": "live"
+  },
+  "player": {
+    "steamid": "7656119800000101",
+    "clan": "",
+    "name": "player00",
+    "observer_slot": 0,
+    "team": "CT",
+    "activity": "playing",
+    "state": {
+      "health": 100,
+      "armor": 55,
+      "helmet": true,
+      "flashed": 0,
+      "smoked": 0,
+      "burning": 0,
+      "money": 4900,
+      "round_kills": 0,
+      "round_killhs": 0,
+      "round_totaldmg": 0,
+      "equip_value": 4000
+    },
+    "weapons": {
+      "weapon_0": {
+        "name": "weapon_knife_karambit",
+        "paintkit": "default",
+        "type": "Knife",
+        "state": "holstered"
+      },
+      "weapon_1": {
+        "name": "weapon_elite",
+        "paintkit": "default",
+        "type": "Pistol",
+        "ammo_clip": 30,
+        "ammo_clip_max": 30,
+        "ammo_reserve": 2,
+        "state": "holstered"
+      },
+      "weapon_2": {
+        "name": "weapon_mp7",
+        "paintkit": "default",
+        "type": "Submachine Gun",
+        "ammo_clip": 30,
+        "ammo_clip_max": 30,
+        "ammo_reserve": 3,
+        "state": "active"
+      },
+      "weapon_3": {
+        "name": "weapon_flashbang",
+        "paintkit": "default",
+        "type": "Grenade",
+        "ammo_reserve": 1,
+        "state": "holstered"
+      }
+    },
+    "match_stats": {
+      "kills": 4,
+      "assists": 1,
+      "deaths": 0,
+      "mvps": 1,
+      "score": 9
+    }
+  },
+  "allplayers": {
+    "7656119800000101": {
+      "clan": "",
+      "name": "player00",
+      "observer_slot": 0,
+      "team": "CT",
+      "match_stats": {
+        "kills": 4,
+        "assists": 1,
+        "deaths": 0,
+        "mvps": 1,
+        "score": 9
+      },
+      "state": {
+        "health": 100,
+        "armor": 55,
+        "helmet": true,
+        "flashed": 0,
+        "smoked": 0,
+        "burning": 0,
+        "money": 4900,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 4000
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_karambit",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_elite",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 2,
+          "state": "holstered"
+        },
+        "weapon_2": {
+          "name": "weapon_mp7",
+          "paintkit": "default",
+          "type": "Submachine Gun",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 3,
+          "state": "active"
+        },
+        "weapon_3": {
+          "name": "weapon_flashbang",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        }
+      },
+      "position": "554.06, 322.08, -371.97",
+      "forward": "-0.66, -0.74, -0.07"
+    },
+    "7656119800000102": {
+      "name": "player01",
+      "observer_slot": 1,
+      "team": "CT",
+      "match_stats": {
+        "kills": 1,
+        "assists": 0,
+        "deaths": 0,
+        "mvps": 0,
+        "score": 2
+      },
+      "state": {
+        "health": 100,
+        "armor": 100,
+        "helmet": true,
+        "defusekit": true,
+        "flashed": 0,
+        "smoked": 0,
+        "burning": 0,
+        "money": 2200,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 5800
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_skeleton",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_m4a1_silencer",
+          "paintkit": "default",
+          "type": "Rifle",
+          "ammo_clip": 20,
+          "ammo_clip_max": 20,
+          "ammo_reserve": 3,
+          "state": "active"
+        },
+        "weapon_2": {
+          "name": "weapon_smokegrenade",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        },
+        "weapon_3": {
+          "name": "weapon_usp_silencer",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 12,
+          "ammo_clip_max": 12,
+          "ammo_reserve": 2,
+          "state": "holstered"
+        },
+        "weapon_4": {
+          "name": "weapon_hegrenade",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        }
+      },
+      "position": "1040.30, -1339.08, -407.97",
+      "forward": "-0.15, -0.99, -0.00",
+      "clan": ""
+    },
+    "7656119800000103": {
+      "clan": "",
+      "name": "player02",
+      "observer_slot": 2,
+      "team": "CT",
+      "match_stats": {
+        "kills": 2,
+        "assists": 1,
+        "deaths": 0,
+        "mvps": 1,
+        "score": 5
+      },
+      "state": {
+        "health": 100,
+        "armor": 100,
+        "helmet": true,
+        "flashed": 0,
+        "smoked": 0,
+        "burning": 0,
+        "money": 2700,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 5500
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_karambit",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_elite",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 2,
+          "state": "holstered"
+        },
+        "weapon_2": {
+          "name": "weapon_m4a1_silencer",
+          "paintkit": "default",
+          "type": "Rifle",
+          "ammo_clip": 20,
+          "ammo_clip_max": 20,
+          "ammo_reserve": 3,
+          "state": "holstered"
+        },
+        "weapon_3": {
+          "name": "weapon_smokegrenade",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "active"
+        },
+        "weapon_4": {
+          "name": "weapon_flashbang",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        }
+      },
+      "position": "866.54, -657.59, -399.97",
+      "forward": "-0.50, -0.83, 0.26"
+    },
+    "7656119800000104": {
+      "name": "player03",
+      "observer_slot": 3,
+      "team": "CT",
+      "match_stats": {
+        "kills": 1,
+        "assists": 0,
+        "deaths": 0,
+        "mvps": 0,
+        "score": 2
+      },
+      "state": {
+        "health": 100,
+        "armor": 100,
+        "helmet": true,
+        "defusekit": true,
+        "flashed": 0,
+        "smoked": 0,
+        "burning": 0,
+        "money": 2700,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 4300
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_butterfly",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_usp_silencer",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 12,
+          "ammo_clip_max": 12,
+          "ammo_reserve": 2,
+          "state": "holstered"
+        },
+        "weapon_2": {
+          "name": "weapon_mp7",
+          "paintkit": "default",
+          "type": "Submachine Gun",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 3,
+          "state": "active"
+        },
+        "weapon_3": {
+          "name": "weapon_smokegrenade",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        }
+      },
+      "position": "821.50, -1155.74, -415.97",
+      "forward": "-0.98, -0.19, -0.01",
+      "clan": ""
+    },
+    "7656119800000105": {
+      "clan": "",
+      "name": "player04",
+      "observer_slot": 4,
+      "team": "CT",
+      "match_stats": {
+        "kills": 2,
+        "assists": 2,
+        "deaths": 0,
+        "mvps": 0,
+        "score": 6
+      },
+      "state": {
+        "health": 100,
+        "armor": 73,
+        "helmet": true,
+        "flashed": 0,
+        "smoked": 0,
+        "burning": 0,
+        "money": 200,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 7050
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_widowmaker",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_elite",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 2,
+          "state": "holstered"
+        },
+        "weapon_2": {
+          "name": "weapon_smokegrenade",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        },
+        "weapon_3": {
+          "name": "weapon_flashbang",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 2,
+          "state": "holstered"
+        },
+        "weapon_4": {
+          "name": "weapon_awp",
+          "paintkit": "default",
+          "type": "SniperRifle",
+          "ammo_clip": 5,
+          "ammo_clip_max": 5,
+          "ammo_reserve": 2,
+          "state": "active"
+        },
+        "weapon_5": {
+          "name": "weapon_hegrenade",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        }
+      },
+      "position": "1545.99, -506.17, -401.30",
+      "forward": "-0.40, -0.92, 0.00"
+    },
+    "7656119800000106": {
+      "clan": "",
+      "name": "player05",
+      "observer_slot": 5,
+      "team": "T",
+      "match_stats": {
+        "kills": 0,
+        "assists": 0,
+        "deaths": 2,
+        "mvps": 0,
+        "score": 0
+      },
+      "state": {
+        "health": 100,
+        "armor": 100,
+        "helmet": true,
+        "flashed": 0,
+        "smoked": 0,
+        "burning": 0,
+        "money": 450,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 4200
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_butterfly",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_glock",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 20,
+          "ammo_clip_max": 20,
+          "ammo_reserve": 3,
+          "state": "holstered"
+        },
+        "weapon_2": {
+          "name": "weapon_galilar",
+          "paintkit": "default",
+          "type": "Rifle",
+          "ammo_clip": 35,
+          "ammo_clip_max": 35,
+          "ammo_reserve": 4,
+          "state": "active"
+        },
+        "weapon_3": {
+          "name": "weapon_molotov",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        },
+        "weapon_4": {
+          "name": "weapon_flashbang",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        }
+      },
+      "position": "-246.79, -700.40, -164.11",
+      "forward": "0.13, 0.96, -0.25"
+    },
+    "7656119800000107": {
+      "name": "player06",
+      "observer_slot": 6,
+      "team": "T",
+      "match_stats": {
+        "kills": 0,
+        "assists": 0,
+        "deaths": 2,
+        "mvps": 0,
+        "score": 0
+      },
+      "state": {
+        "health": 100,
+        "armor": 100,
+        "helmet": true,
+        "flashed": 0,
+        "smoked": 0,
+        "burning": 0,
+        "money": 100,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 4400
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_butterfly",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_glock",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 20,
+          "ammo_clip_max": 20,
+          "ammo_reserve": 3,
+          "state": "holstered"
+        },
+        "weapon_2": {
+          "name": "weapon_ak47",
+          "paintkit": "default",
+          "type": "Rifle",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 3,
+          "state": "active"
+        }
+      },
+      "position": "332.59, -1861.71, -415.97",
+      "forward": "0.98, -0.22, 0.00",
+      "clan": ""
+    },
+    "7656119800000108": {
+      "name": "player07",
+      "observer_slot": 7,
+      "team": "T",
+      "match_stats": {
+        "kills": 0,
+        "assists": 0,
+        "deaths": 2,
+        "mvps": 0,
+        "score": 0
+      },
+      "state": {
+        "health": 100,
+        "armor": 100,
+        "helmet": true,
+        "flashed": 0,
+        "smoked": 0,
+        "burning": 0,
+        "money": 50,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 4600
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_butterfly",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_glock",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 16,
+          "ammo_clip_max": 20,
+          "ammo_reserve": 3,
+          "state": "holstered"
+        },
+        "weapon_2": {
+          "name": "weapon_c4",
+          "paintkit": "default",
+          "type": "C4",
+          "state": "holstered"
+        },
+        "weapon_3": {
+          "name": "weapon_ak47",
+          "paintkit": "default",
+          "type": "Rifle",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 3,
+          "state": "holstered"
+        },
+        "weapon_4": {
+          "name": "weapon_molotov",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        },
+        "weapon_5": {
+          "name": "weapon_smokegrenade",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 0,
+          "state": "active"
+        }
+      },
+      "position": "-732.88, -1322.14, -379.14",
+      "forward": "0.90, -0.30, 0.33",
+      "clan": ""
+    },
+    "7656119800000109": {
+      "name": "player08",
+      "observer_slot": 8,
+      "team": "T",
+      "match_stats": {
+        "kills": 0,
+        "assists": 0,
+        "deaths": 2,
+        "mvps": 0,
+        "score": 0
+      },
+      "state": {
+        "health": 100,
+        "armor": 100,
+        "helmet": true,
+        "flashed": 0,
+        "smoked": 255,
+        "burning": 0,
+        "money": 50,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 4600
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_karambit",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_glock",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 20,
+          "ammo_clip_max": 20,
+          "ammo_reserve": 2,
+          "state": "holstered"
+        },
+        "weapon_2": {
+          "name": "weapon_ak47",
+          "paintkit": "default",
+          "type": "Rifle",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 3,
+          "state": "active"
+        }
+      },
+      "position": "323.36, -2055.23, -415.97",
+      "forward": "-0.05, 1.00, -0.08",
+      "clan": ""
+    },
+    "7656119800000110": {
+      "clan": "",
+      "name": "player09",
+      "observer_slot": 9,
+      "team": "T",
+      "match_stats": {
+        "kills": 0,
+        "assists": 0,
+        "deaths": 2,
+        "mvps": 0,
+        "score": 0
+      },
+      "state": {
+        "health": 100,
+        "armor": 100,
+        "helmet": true,
+        "flashed": 0,
+        "smoked": 0,
+        "burning": 0,
+        "money": 100,
+        "round_kills": 0,
+        "round_killhs": 0,
+        "round_totaldmg": 0,
+        "equip_value": 4400
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "weapon_knife_widowmaker",
+          "paintkit": "default",
+          "type": "Knife",
+          "state": "holstered"
+        },
+        "weapon_1": {
+          "name": "weapon_glock",
+          "paintkit": "default",
+          "type": "Pistol",
+          "ammo_clip": 20,
+          "ammo_clip_max": 20,
+          "ammo_reserve": 2,
+          "state": "holstered"
+        },
+        "weapon_2": {
+          "name": "weapon_ak47",
+          "paintkit": "default",
+          "type": "Rifle",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 3,
+          "state": "active"
+        },
+        "weapon_3": {
+          "name": "weapon_flashbang",
+          "paintkit": "default",
+          "type": "Grenade",
+          "ammo_reserve": 1,
+          "state": "holstered"
+        }
+      },
+      "position": "211.63, -1465.07, -47.92",
+      "forward": "0.50, -0.75, -0.43"
+    }
+  },
+  "bomb": {
+    "state": "carried",
+    "position": "-732.88, -1322.14, -339.14",
+    "player": "7656119800000108"
+  },
+  "phase_countdowns": {
+    "phase": "live",
+    "phase_ends_in": "96.2"
+  }
+}

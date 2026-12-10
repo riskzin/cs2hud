@@ -1,0 +1,12 @@
+{
+  "teams": {
+    "a": { "logo": "logos/team-a.png" },
+    "FUT ESPORTS": { "logo": "logos/fut.png" }
+  },
+  "players": {
+    "76561198000000001": {
+      "photo": "players/example.png",
+      "cam": "cams/example.jpg"
+    }
+  }
+}

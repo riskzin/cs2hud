@@ -1,0 +1,12 @@
+node_modules/
+dist/
+apps/server/public/
+data/
+*.log
+.env
+.DS_Store
+Thumbs.db
+
+apps/server/assets/*
+!apps/server/assets/README.md
+!apps/server/assets/manifest.example.json

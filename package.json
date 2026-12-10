@@ -1,0 +1,35 @@
+{
+  "name": "cs2-hud",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local Counter-Strike 2 tournament HUD: GSI receiver, control room, OBS scene control and production overlay routes.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,overlay -c cyan,magenta \"npm:dev:server\" \"npm:dev:overlay\"",
+    "dev:server": "npm --workspace @cs2-hud/server run dev",
+    "dev:overlay": "npm --workspace @cs2-hud/overlay run dev",
+    "build": "npm --workspace @cs2-hud/overlay run build && npm --workspace @cs2-hud/server run build",
+    "start": "npm --workspace @cs2-hud/server run start",
+    "layer": "npm --workspace @cs2-hud/layer run start",
+    "layer:control": "npm --workspace @cs2-hud/layer run control",
+    "test": "npm --workspace @cs2-hud/server run test",
+    "check": "npm run typecheck && npm test && npm run build",
+    "typecheck": "npm --workspace @cs2-hud/shared run typecheck && npm --workspace @cs2-hud/server run typecheck && npm --workspace @cs2-hud/overlay run typecheck && npm --workspace @cs2-hud/layer run typecheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "esbuild@0.25.12": true
+  }
+}

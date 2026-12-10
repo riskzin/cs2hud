@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import type { GsiPayload } from '@cs2-hud/shared';
+import { GameStore } from '../src/store';
+
+function loadFixture(): GsiPayload {
+  const raw = readFileSync(
+    new URL('./fixtures/gsi-mirage.json', import.meta.url),
+    'utf8',
+  );
+  return JSON.parse(raw) as GsiPayload;
+}
+
+describe('GameStore lifecycle', () => {
+  it('starts in mock mode with a renderable state', () => {
+    const store = new GameStore({ mock: true });
+    assert.equal(store.getSource(), 'mock');
+    assert.equal(store.getState()?.source, 'mock');
+    assert.equal(store.getLastGsiAt(), 0);
+  });
+
+  it('starts empty when mock is disabled', () => {
+    const store = new GameStore({ mock: false });
+    assert.equal(store.getSource(), 'gsi');
+    assert.equal(store.getState(), null);
+  });
+
+  it('switches to GSI on the first packet and records the timestamp', () => {
+    const store = new GameStore({ mock: true });
+    const before = Date.now();
+
+    store.setGsi(loadFixture());
+
+    assert.equal(store.getSource(), 'gsi');
+    assert.equal(store.getState()?.source, 'gsi');
+    assert.ok(store.getLastGsiAt() >= before);
+
+    const state = store.getState();
+    assert.equal(state?.match.mapDisplayName, 'Mirage');
+    assert.equal(state?.round, 17);
+    assert.equal(state?.teams.a.name, 'AURORA');
+    assert.equal(state?.bomb.state, 'planted');
+  });
+
+  it('emits a state event per packet', () => {
+    const store = new GameStore({ mock: false });
+    const seen: number[] = [];
+    store.on('state', (state: { round: number }) => seen.push(state.round));
+
+    store.setGsi(loadFixture());
+    store.setGsi({ ...loadFixture(), map: { ...loadFixture().map, round: 18 } });
+
+    assert.deepEqual(seen, [17, 18]);
+  });
+
+  it('keeps the last GSI state after packets stop', () => {
+    const store = new GameStore({ mock: false });
+    store.setGsi(loadFixture());
+    const last = store.getState();
+
+    assert.equal(store.getState(), last, 'store must not fall back to mock data');
+    assert.equal(store.getSource(), 'gsi');
+  });
+
+  it('keeps the snapshot when a heartbeat packet arrives', () => {
+    const store = new GameStore({ mock: false });
+    store.setGsi(loadFixture());
+    const before = store.getState();
+
+    store.setGsi({ provider: { appid: 730 } });
+
+    assert.equal(store.getState(), before);
+    assert.equal(store.getSource(), 'gsi');
+  });
+
+  it('accumulates ADR across round transitions', () => {    const store = new GameStore({ mock: false });
+    const packet = (round: number, damage: number): GsiPayload => ({
+      map: {
+        name: 'de_mirage',
+        round,
+        team_ct: { name: 'AURORA', score: 0 },
+        team_t: { name: 'VANTA', score: 0 },
+      },
+      allplayers: {
+        p1: {
+          name: 'p1',
+          team: 'CT',
+          state: { health: 100, round_totaldmg: damage },
+        },
+      },
+    });
+
+    store.setGsi(packet(1, 100));
+    assert.equal(store.getState()?.teams.a.players[0].adr, 0);
+
+    store.setGsi(packet(2, 40));
+    assert.equal(store.getState()?.teams.a.players[0].adr, 100);
+
+    store.setGsi(packet(3, 40));
+    assert.equal(store.getState()?.teams.a.players[0].adr, 70);
+  });
+
+  it('keeps sticky identity across halftime through the store', () => {
+    const store = new GameStore({ mock: false });
+    store.setGsi(loadFixture());
+
+    const first = store.getState();
+    assert.ok(first);
+    const aNames = first.teams.a.players.map((p) => p.name);
+    const bNames = first.teams.b.players.map((p) => p.name);
+
+    // Halftime: every player swaps side, team names swap with them.
+    const swapped = loadFixture();
+    const allplayers = swapped.allplayers ?? {};
+    for (const entry of Object.values(allplayers)) {
+      entry.team = entry.team === 'CT' ? 'T' : 'CT';
+    }
+    swapped.map = {
+      ...swapped.map,
+      round: 18,
+      team_ct: { name: 'VANTA', score: 8 },
+      team_t: { name: 'AURORA', score: 10 },
+    };
+    store.setGsi(swapped);
+
+    const second = store.getState();
+    assert.ok(second);
+    assert.deepEqual(second.teams.a.players.map((p) => p.name), aNames);
+    assert.deepEqual(second.teams.b.players.map((p) => p.name), bNames);
+    assert.equal(second.teams.a.side, 'T');
+    assert.equal(second.teams.b.side, 'CT');
+    assert.equal(second.teams.a.name, 'AURORA');
+    assert.equal(second.teams.b.name, 'VANTA');
+  });
+
+  it('applies match overrides immediately and clears back to GSI', () => {
+    const store = new GameStore({ mock: false });
+    store.setGsi(loadFixture());
+
+    store.setMatch({
+      format: 'BO3',
+      teams: { a: { name: 'Team Liquid', shortName: 'TL' } },
+    });
+    assert.equal(store.getState()?.teams.a.name, 'Team Liquid');
+    assert.equal(store.getState()?.teams.a.shortName, 'TL');
+    assert.equal(store.getState()?.match.format, 'BO3');
+
+    store.setMatch({});
+    assert.equal(store.getState()?.teams.a.name, 'AURORA');
+  });
+
+  it('keeps manifest assets across packets and lets overrides win', () => {
+    const store = new GameStore({ mock: false });
+    store.setGsi(loadFixture());
+
+    const team = store.getState()?.teams.a;
+    assert.ok(team);
+    const playerId = team.players[0].steamId;
+
+    store.setAssets({
+      teams: { a: { logo: 'logos/a.png' } },
+      players: {
+        [playerId]: { photo: 'players/p.png', cam: 'cams/p.jpg' },
+      },
+    });
+
+    assert.equal(store.getState()?.teams.a.logo, '/assets/logos/a.png');
+    assert.equal(store.getState()?.teams.a.players[0].photo, '/assets/players/p.png');
+
+    // The next GSI packet must not drop manifest values.
+    store.setGsi({ ...loadFixture(), map: { ...loadFixture().map, round: 18 } });
+    assert.equal(store.getState()?.teams.a.logo, '/assets/logos/a.png');
+    assert.equal(store.getState()?.teams.a.players[0].cam, '/assets/cams/p.jpg');
+
+    // Control-plane overrides still beat the manifest.
+    store.setMatch({ teams: { a: { logo: 'https://cdn/x.png' } } });
+    assert.equal(store.getState()?.teams.a.logo, 'https://cdn/x.png');
+  });
+
+  it('merges patches without dropping earlier overrides', () => {
+    const store = new GameStore({ mock: false });
+    store.setGsi(loadFixture());
+
+    store.setMatch({ teams: { a: { name: 'Team Liquid' } } });
+    store.patchMatch({ teams: { a: { color: '#123456' } } });
+
+    assert.equal(store.getState()?.teams.a.name, 'Team Liquid');
+    assert.equal(store.getState()?.teams.a.color, '#123456');
+  });
+
+  it('emits a state event when overrides change', () => {
+    const store = new GameStore({ mock: false });
+    store.setGsi(loadFixture());
+    const seen: string[] = [];
+    store.on('state', (state: { teams: { a: { name: string } } }) =>
+      seen.push(state.teams.a.name),
+    );
+
+    store.setMatch({ teams: { a: { name: 'Team Liquid' } } });
+    assert.deepEqual(seen, ['Team Liquid']);
+  });
+});

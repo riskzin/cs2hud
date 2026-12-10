@@ -1,0 +1,274 @@
+# CS2 HUD
+
+A clean, information-first Counter-Strike 2 spectator HUD for OBS and tournament
+production. It ships as a local graphics package: a GSI receiver, a control
+plane, and overlay routes for broadcast.
+
+- GSI receiver with validation, normalization, WebSocket broadcast and restart
+  recovery
+- A 1920×1080 React overlay: scoreboard with logos, team strips, focused player,
+  calibrated radar with utility, bomb timer and round history
+- Control room: match/roster/series overrides, local assets manifest, OBS scene
+  control, observer focus and refresh-all
+- Independent opt-in toggles for **player photos**, **team logos** and **webcams**
+  (each collapses when absent)
+- Production routes: scoreboard, intermission, starting soon, lower third, radar
+
+## Screenshots
+
+![HUD over CS2 on Cache, with local player photos and team logos](docs/hud-cache.jpg)
+
+*Cache, live GSI with the local assets manifest (photos + logos).*
+
+![HUD over CS2 on Nuke, without player photos](docs/hud-nuke.jpg)
+
+*Nuke, plain GSI: missing photos/webcams collapse instead of leaving holes.
+Team names and player photos are shown for demonstration and are not bundled.*
+
+## Quick start
+
+```bash
+npm install
+npm run dev
+```
+
+Open:
+
+- Overlay preview: <http://localhost:5173/hud?bg=1>
+- Transparent overlay: <http://localhost:5173/hud>
+- Control room: <http://localhost:5173/control>
+
+The server runs on `http://127.0.0.1:31982`; Vite proxies `/api` and `/ws` to it.
+
+The HUD starts on **mock data** and automatically switches to live GSI on the
+first valid packet. Set `MOCK=0` to start with no mock data:
+
+```powershell
+$env:MOCK = "0"; npm run dev
+```
+
+## Production build
+
+```bash
+npm run build
+npm start
+```
+
+Then open <http://127.0.0.1:31982/hud>. The server serves the built overlay and
+the WebSocket on one port.
+
+For OBS, add a **Browser Source**:
+
+- URL: `http://127.0.0.1:31982/hud`
+- Width: `1920`
+- Height: `1080`
+- Custom CSS: empty
+
+The HUD scales itself to any browser-source resolution while keeping the
+1920×1080 design stage.
+
+## Local layer (no OBS)
+
+`apps/layer` is a small Electron host that puts the HUD straight on your desktop:
+a frameless, transparent, click-through, always-on-top window covering one
+display.
+
+```bash
+npm run layer            # overlay over the game
+npm run layer:control    # operator/control window
+```
+
+- **CS2 must run in Windowed or Fullscreen Windowed.** Exclusive fullscreen
+  bypasses the desktop compositor, so no external window can draw over it.
+- The layer loads `/hud?photos=manual&logos=1`, so manifest photos and logos show
+  by default and collapse when a player/team has no asset.
+- The layer ignores the mouse, so the game stays fully playable underneath.
+- Hotkeys: `Ctrl+Alt+Shift+M` toggles click-through (to inspect an area),
+  `Ctrl+Alt+Shift+Q` quits the layer.
+- Multiple monitors: `npm run layer -- --display=1` (0 is primary).
+- Other routes: `npm run layer -- --route=/control` or a full `--url=...`.
+- Point it at another machine: `npm run layer -- --server=http://192.168.1.50:31982`.
+
+The control window is resizable and independent, so it can stay open next to the
+game while the layer covers the display.
+
+## Production overlays
+
+| Route | Use |
+| --- | --- |
+| `/scoreboard` | Full map scoreboard with series dots and veto |
+| `/intermission` | Series score between maps |
+| `/starting-soon` | Pre-match team card |
+| `/lower-third` | Compact bottom-left match bar |
+| `/radar` | Large standalone radar |
+
+Add `?bg=1` for a preview background; omit it for transparency. The control room
+lists all of them and can force a refresh of every connected overlay
+(`POST /api/refresh`, or `Shift+R` on `/control`).
+
+### OBS control
+
+The server speaks obs-websocket v5 to OBS (Tools → WebSocket Server Settings).
+`GET /api/production` returns the connection state and scene list; `POST
+/api/production/scene` with `{ "scene": "Scoreboard" }` switches the program
+scene. The control room renders the real scene list, highlights the live scene,
+and maps keys `1`–`9` to the first nine scenes.
+
+```powershell
+$env:OBS_WS_URL = "ws://127.0.0.1:4455"   # default; "off" disables
+$env:OBS_WS_PASSWORD = "…"                # only if OBS requires auth
+npm.cmd start
+```
+
+When OBS is closed the control room shows an offline hint; the HUD itself is
+unaffected.
+
+### Local assets
+
+Put logos, photos and webcam stills in `apps/server/assets`, list them in
+`manifest.json` (see `assets/manifest.example.json` and `assets/README.md`), and
+they are served at `/assets`. Team keys match the sticky id (`a`/`b`), name or
+short name; player keys are SteamID64. Values are relative paths or absolute
+URLs. **Reload manifest** in the control room (or `POST /api/assets/reload`)
+picks up changes without restarting. Precedence: control-plane overrides >
+manifest > Steam cache > GSI.
+
+### Observer control
+
+Launch CS2 (or the demo client) with `-netconport 2020`:
+
+```powershell
+# Steam → CS2 → Properties → Launch Options
+-netconport 2020
+```
+
+The control room then offers **Previous**/**Next** and a per-player focus list;
+the server sends `spec_player`, `spec_nextplayer` or `spec_prevplayer` over
+netcon. Only those commands are exposed. Set `CS2_CONSOLE=off` to disable, or
+point `CS2_CONSOLE_HOST`/`CS2_CONSOLE_PORT` at another machine.
+
+## Match control API
+
+The `/control` page drives this API, but everything is also scriptable.
+Overrides sit on top of GSI and survive a restart. Empty overrides mean "render
+whatever GSI says".
+
+```bash
+curl http://127.0.0.1:31982/api/match
+curl -X PUT http://127.0.0.1:31982/api/match -H "Content-Type: application/json" -d '{
+  "format": "BO3",
+  "mapNumber": 2,
+  "leftTeamId": "a",
+  "teams": { "a": { "name": "Team Liquid", "shortName": "TL", "color": "#4cc9f0" } },
+  "players": { "76561198000000001": { "realName": "Noah Varga", "country": "SE", "cam": "http://127.0.0.1:8080/cam/n0va" } },
+  "veto": [{ "map": "de_ancient", "action": "ban", "team": "b" }]
+}'
+curl -X PATCH http://127.0.0.1:31982/api/match -H "Content-Type: application/json" -d '{"teams":{"a":{"seriesScore":1}}}'
+curl -X DELETE http://127.0.0.1:31982/api/match
+```
+
+PUT replaces, PATCH deep-merges (teams and roster entries merge per key),
+DELETE clears. Unknown keys are rejected with HTTP 400. Players marked
+`coach` or `observer` are hidden from the strips and team totals.
+
+## CS2 Game State Integration
+
+1. Copy `gamestate_integration_myhud.cfg` into:
+
+   ```text
+   <Steam>\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg\
+   ```
+
+2. Restart CS2.
+3. Play a demo or spectate a match with full all-player data.
+4. The server logs `[gsi] <map> phase=... players=10` when packets arrive.
+
+The HUD needs spectator/demo data for the full 10-player view. A normal live
+game only exposes the local player.
+
+## Identity toggles
+
+Player photos and team logos are independent and **off by default**:
+
+| URL parameter | Effect |
+| --- | --- |
+| `photos=manual` | Player photos supplied through `/api/match` (`players[id].photo`) |
+| `photos=steam` | Steam profile avatars, synced and cached server-side |
+| `photos=1` | Alias for `photos=manual` |
+| `cams=1` | Player webcam/feed URLs from `/api/match` (`players[id].cam`) |
+| `logos=0` | Hide team logos; logos auto-show when a team has one |
+| `flags=1` | Show country codes |
+| `realnames=1` | Show real names next to nicknames |
+| `bg=1` | Add a preview background; omit for OBS transparency |
+
+Photos and cams feed the large focus-bar portrait; rows and the focus bar only
+render an avatar when a picture exists, so nothing is reserved otherwise. Manual
+photos win over Steam ones.
+`cam` accepts any image or MJPEG URL, so an OBS virtual-cam snapshot or a still
+can be used.
+
+Steam sync is explicit, not automatic: set `STEAM_API_KEY`, then call
+`POST /api/photos/steam` before the show. Avatars are cached in
+`apps/server/data/steam-avatars.json`, so no Steam request happens during play.
+`GET /api/photos/steam` reports whether a key is configured and how many avatars
+are cached.
+
+Examples:
+
+```text
+http://localhost:5173/hud?bg=1
+http://localhost:5173/hud?photos=steam&logos=1&bg=1
+```
+
+## Project layout
+
+```text
+apps/
+  server/      GSI receiver, normalizer, mock driver, WebSocket hub
+  overlay/     React + Vite overlay and control room
+  layer/       Electron host: transparent click-through layer + control window
+packages/
+  shared/      Types, GSI schema, mock match data
+```
+
+## Current limitations
+
+- Radar uses real map art now. SimpleRadar images (readtldr.gg/simpleradar) and
+  CS2 overview art are bundled for local/private use; verify licensing before
+  distributing or using them at a public event.
+- Radar shows settled smokes as a cloud silhouette, molotov/incendiary flames,
+  and every in-flight grenade with its own icon (smoke, flash, HE, decoy,
+  molotov) from GSI `allgrenades`. Dropped defuse kits and weapons are not
+  exposed by GSI.
+- GSI does not expose ADR, killfeed events, or defuse progress; ADR is
+  accumulated server-side and the planted site is inferred from the bomb
+  position.
+- Series score, rosters, veto, and match control are editable through
+  `/api/match` and the `/control` room.
+- The mock driver animates the clock, round phases, bomb countdown, and radar
+  drift so you can design without the game running.
+
+## Project status
+
+Phases 0–7 are implemented: GSI hardening, radar/economy/ADR, match control and
+persistence, production routes, OBS scene control, local assets, and observer
+control. Remaining work is hardening and packaging rather than new surfaces:
+
+- Capture a player-only live packet (no `allplayers`) before relying on live
+  non-demo spectating; the normalizer currently rebuilds both teams per packet.
+- Clear art and photo licensing before redistributing a build.
+- Packaging/installer and auto-copy of the GSI config are not done; the config
+  is copied by hand.
+
+## License
+
+The source code is released under the **MIT License** (see `LICENSE`). That
+license covers the code in this repository only.
+
+Bundled game art — map overviews/radar images and weapon/grenade silhouettes —
+remains the property of its owners (Valve and SimpleRadar). It is included for
+local, non-commercial broadcast use and is **not** relicensed by MIT. Player
+photos, team logos and webcam feeds are not part of the repository; the local
+assets manifest is gitignored.
+
+Third-party copyright notices are listed in `THIRD_PARTY_NOTICES.md`.

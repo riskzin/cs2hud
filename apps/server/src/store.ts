@@ -1,0 +1,317 @@
+import { EventEmitter } from 'node:events';
+import {
+  createMockState,
+  type GsiPayload,
+  type HudState,
+  type Source,
+} from '@cs2-hud/shared';
+import { AdrTracker } from './adr';
+import { applyAssetManifest, type AssetManifest } from './assets';
+import {
+  applyMatchOverrides,
+  mergeMatchOverrides,
+  type MatchOverrides,
+} from './match';
+import { normalizeGsi, type TeamAssignment } from './normalize';
+import { RadarSmoother } from './radar-smoothing';
+import { updateRoundHistory } from './rounds';
+import {
+  STATE_VERSION,
+  type StateRepository,
+} from './persistence';
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export interface GameStoreOptions {
+  mock: boolean;
+  repository?: StateRepository;
+  /** Minimum gap between disk writes while packets stream in. */
+  saveThrottleMs?: number;
+}
+
+/**
+ * Owns the single source of truth for everything an overlay renders.
+ *
+ * Mock mode runs until the first valid GSI packet arrives. After that the
+ * store is GSI-only: if CS2 stops sending, the overlay keeps the last state
+ * and shows a stale indicator instead of silently inventing data.
+ */
+export class GameStore extends EventEmitter {
+  private state: HudState | null;
+  /** GSI-normalized snapshot without control-plane overrides. */
+  private baseState: HudState | null = null;
+  private match: MatchOverrides = {};
+  private source: Source;
+  private lastGsiAt = 0;
+  private hasGsi = false;
+  private assignment: TeamAssignment = {};
+  private mockTimer: NodeJS.Timeout | null = null;
+  private mockElapsed = 0;
+  private adr = new AdrTracker();
+  private radar = new RadarSmoother();
+  private steamPhotos: Record<string, string> = {};
+  private assets: AssetManifest = {};
+  private repository?: StateRepository;
+  private saveTimer: NodeJS.Timeout | null = null;
+  private saveThrottleMs: number;
+
+  constructor(options: GameStoreOptions) {
+    super();
+    this.saveThrottleMs = options.saveThrottleMs ?? 2000;
+    this.repository = options.repository;
+    this.source = options.mock ? 'mock' : 'gsi';
+    this.state = options.mock ? createMockState() : null;
+    if (options.mock) this.startMock();
+    else this.restore();
+  }
+
+  getState(): HudState | null {
+    return this.state;
+  }
+
+  getSource(): Source {
+    return this.source;
+  }
+
+  getLastGsiAt(): number {
+    return this.lastGsiAt;
+  }
+
+  getMatch(): MatchOverrides {
+    return this.match;
+  }
+
+  /** Replace the control-plane overrides and re-render the current snapshot. */
+  setMatch(overrides: MatchOverrides): void {
+    this.match = overrides;
+    this.applyMatch();
+    this.scheduleSave();
+  }
+
+  /** Merge a partial patch into the overrides. */
+  patchMatch(patch: MatchOverrides): void {
+    this.match = mergeMatchOverrides(this.match, patch);
+    this.applyMatch();
+    this.scheduleSave();
+  }
+
+  /** Attach cached Steam avatars; control-plane photos still win. */
+  setSteamPhotos(photos: Record<string, string>): void {
+    this.steamPhotos = photos;
+    if (!this.baseState) return;
+    for (const team of [this.baseState.teams.a, this.baseState.teams.b]) {
+      for (const player of team.players) {
+        const photo = photos[player.steamId];
+        if (photo) player.photo = photo;
+      }
+    }
+    this.applyMatch();
+    this.scheduleSave();
+  }
+
+  /** Attach the local assets manifest; control-plane values still win. */
+  setAssets(manifest: AssetManifest): void {
+    this.assets = manifest;
+    this.applyMatch();
+  }
+
+  /** Compose the renderable snapshot: assets first, control-plane overrides last. */
+  private render(): HudState | null {
+    if (!this.baseState) return null;
+    return applyMatchOverrides(
+      applyAssetManifest(this.baseState, this.assets) ?? this.baseState,
+      this.match,
+    );
+  }
+
+  private applyMatch(): void {
+    if (!this.baseState) return;
+    this.state = this.render();
+    if (this.state) this.emit('state', this.state);
+  }
+
+  setGsi(raw: GsiPayload): void {
+    const wasMock = this.source === 'mock';
+    this.stopMock();
+
+    this.source = 'gsi';
+    this.lastGsiAt = Date.now();
+
+    const previous = this.hasGsi ? this.baseState : null;
+    const result = normalizeGsi(
+      raw,
+      previous,
+      this.hasGsi ? this.assignment : {},
+    );
+
+    this.adr.advance(
+      previous,
+      result.state.round,
+      result.state.match.mapName,
+    );
+    this.radar.smooth(result.state);
+    result.state.roundHistory = updateRoundHistory(
+      previous?.roundHistory ?? [],
+      previous,
+      result.state,
+    );
+    for (const team of [result.state.teams.a, result.state.teams.b]) {
+      for (const player of team.players) {
+        player.adr = this.adr.adrFor(player.steamId);
+        if (!player.photo) {
+          const photo = this.steamPhotos[player.steamId];
+          if (photo) player.photo = photo;
+        }
+      }
+    }
+
+    this.baseState = result.state;
+    this.state = this.render();
+    this.assignment = result.assignment;
+    this.hasGsi = true;
+
+    if (wasMock) this.emit('source', this.source);
+    this.emit('gsi', raw);
+    this.emit('state', this.state);
+    this.scheduleSave();
+  }
+
+  /** Write the current snapshot immediately (shutdown path). */
+  flush(): void {
+    if (!this.repository || !this.hasGsi || !this.state) return;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    this.repository.save({
+      version: STATE_VERSION,
+      savedAt: Date.now(),
+      // Persist the GSI-only snapshot; overrides re-apply on restore, so
+      // clearing them still falls back to GSI instead of baked-in values.
+      state: this.baseState ?? this.state,
+      assignment: this.assignment,
+      adr: this.adr.snapshot(),
+      match: this.match,
+    });
+  }
+
+  private restore(): void {
+    const saved = this.repository?.load();
+    if (!saved?.state) return;
+
+    this.match = saved.match ?? {};
+    this.baseState = saved.state;
+    this.radar.reset();
+    if (!this.baseState.roundHistory) this.baseState.roundHistory = [];
+    if (!this.baseState.grenades) this.baseState.grenades = [];
+    this.state = this.render();
+    this.source = 'gsi';
+    this.hasGsi = true;
+    this.assignment = saved.assignment ?? {};
+    this.adr.restore(saved.adr);
+    this.lastGsiAt = saved.savedAt ?? 0;
+    console.log('[store] restored the last GSI snapshot from disk');
+  }
+
+  private scheduleSave(): void {
+    if (!this.repository || this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.flush();
+    }, this.saveThrottleMs);
+    this.saveTimer.unref?.();
+  }
+
+  private startMock(): void {
+    this.mockTimer = setInterval(() => this.tickMock(), 500);
+    this.mockTimer.unref?.();
+  }
+
+  private stopMock(): void {
+    if (!this.mockTimer) return;
+    clearInterval(this.mockTimer);
+    this.mockTimer = null;
+  }
+
+  private tickMock(): void {
+    if (!this.state || this.source !== 'mock') return;
+
+    const state = this.state;
+    this.mockElapsed += 0.5;
+    state.updatedAt = Date.now();
+    state.phaseEndsIn = Math.max(0, state.phaseEndsIn - 0.5);
+
+    if (state.bomb.state === 'planted') {
+      state.bomb.countdown = Math.max(0, state.bomb.countdown - 0.5);
+
+      if (state.bomb.countdown <= 0) {
+        const nextSite = state.bomb.site === 'A' ? 'B' : 'A';
+        state.bomb = {
+          state: 'planted',
+          countdown: 35,
+          site: nextSite,
+          radar: nextSite === 'A' ? { x: 0.34, y: 0.6 } : { x: 0.67, y: 0.5 },
+        };
+      }
+    }
+
+    if (state.phaseEndsIn <= 0) {
+      if (state.phase === 'live') {
+        state.phase = 'over';
+        state.phaseEndsIn = 4;
+      } else if (state.phase === 'over') {
+        state.round += 1;
+
+        if (state.round > state.maxRounds) {
+          state.round = 1;
+          state.teams.a.score = 0;
+          state.teams.b.score = 0;
+        }
+
+        state.phase = 'freezetime';
+        state.phaseEndsIn = 12;
+
+        if (state.round % 3 === 0) state.teams.a.score += 1;
+        if (state.round % 5 === 0) state.teams.b.score += 1;
+
+        state.bomb = { state: 'carried', countdown: 0 };
+      } else if (state.phase === 'freezetime') {
+        state.phase = 'live';
+        state.phaseEndsIn = 115;
+        state.bomb = {
+          state: 'planted',
+          countdown: 34,
+          site: 'A',
+          radar: { x: 0.34, y: 0.6 },
+        };
+      }
+    }
+
+    let index = 0;
+    for (const team of [state.teams.a, state.teams.b]) {
+      for (const player of team.players) {
+        if (!player.radar) continue;
+        const seed = index * 1.7;
+        player.radar.x = clamp(
+          player.radar.x + Math.sin(this.mockElapsed * 0.6 + seed) * 0.0011,
+          0.06,
+          0.94,
+        );
+        player.radar.y = clamp(
+          player.radar.y + Math.cos(this.mockElapsed * 0.55 + seed) * 0.0011,
+          0.06,
+          0.94,
+        );
+        if (player.radar.angle !== undefined) {
+          player.radar.angle =
+            (player.radar.angle + Math.sin(this.mockElapsed + seed) * 0.5) % 360;
+        }
+        index += 1;
+      }
+    }
+
+    this.emit('state', state);
+  }
+}
