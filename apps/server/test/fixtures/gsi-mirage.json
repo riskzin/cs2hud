@@ -1,0 +1,243 @@
+{
+  "provider": {
+    "name": "Counter-Strike: Global Offensive",
+    "appid": 730,
+    "version": 14000,
+    "steamid": "76561198000000000",
+    "timestamp": 1765000000
+  },
+  "map": {
+    "mode": "competitive",
+    "name": "de_mirage",
+    "phase": "live",
+    "round": 17,
+    "team_ct": {
+      "score": 9,
+      "name": "AURORA",
+      "matches_won_this_series": 1
+    },
+    "team_t": {
+      "score": 7,
+      "name": "VANTA",
+      "matches_won_this_series": 0
+    },
+    "num_matches_to_win_series": 2,
+    "current_spectators": 0,
+    "souvenirs_total": 0
+  },
+  "round": {
+    "phase": "live",
+    "bomb": "planted",
+    "win_team": "CT"
+  },
+  "player": {
+    "steamid": "76561198000000001",
+    "name": "n0va",
+    "observer_slot": 0,
+    "team": "CT",
+    "activity": "playing",
+    "state": {
+      "health": 100,
+      "armor": 100,
+      "helmet": true,
+      "flashed": 0,
+      "smoked": 0,
+      "burning": 0,
+      "money": 4700,
+      "round_kills": 2,
+      "round_killhs": 1,
+      "round_totaldmg": 198,
+      "equip_value": 5200,
+      "defusekit": true
+    },
+    "weapons": {
+      "weapon_0": {
+        "name": "M4A1-S",
+        "paintkit": "default",
+        "type": "Rifle",
+        "state": "active",
+        "ammo_clip": 20,
+        "ammo_clip_max": 25,
+        "ammo_reserve": 40
+      },
+      "weapon_1": {
+        "name": "USP-S",
+        "paintkit": "default",
+        "type": "Pistol",
+        "state": "holstered",
+        "ammo_clip": 12,
+        "ammo_clip_max": 12,
+        "ammo_reserve": 24
+      }
+    },
+    "match_stats": {
+      "kills": 18,
+      "assists": 4,
+      "deaths": 9,
+      "mvps": 2,
+      "score": 38
+    },
+    "position": "-123.45, 678.90, 0.00",
+    "forward": "42.00"
+  },
+  "allplayers": {
+    "76561198000000001": {
+      "name": "n0va",
+      "observer_slot": 0,
+      "team": "CT",
+      "activity": "playing",
+      "state": {
+        "health": 100,
+        "armor": 100,
+        "helmet": true,
+        "money": 4700,
+        "round_kills": 2,
+        "round_totaldmg": 198,
+        "equip_value": 5200,
+        "defusekit": true
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "M4A1-S",
+          "type": "Rifle",
+          "state": "active",
+          "ammo_clip": 20,
+          "ammo_clip_max": 25,
+          "ammo_reserve": 40
+        },
+        "weapon_1": {
+          "name": "USP-S",
+          "type": "Pistol",
+          "state": "holstered",
+          "ammo_clip": 12,
+          "ammo_clip_max": 12,
+          "ammo_reserve": 24
+        }
+      },
+      "match_stats": {
+        "kills": 18,
+        "assists": 4,
+        "deaths": 9,
+        "mvps": 2,
+        "score": 38
+      },
+      "position": "-123.45, 678.90, 0.00",
+      "forward": "42.00"
+    },
+    "76561198000000003": {
+      "name": "m1st",
+      "observer_slot": 2,
+      "team": "CT",
+      "activity": "playing",
+      "state": {
+        "health": 34,
+        "armor": 50,
+        "helmet": false,
+        "money": 6100,
+        "round_kills": 0,
+        "round_totaldmg": 62,
+        "equip_value": 3700,
+        "defusekit": false
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "M4A4",
+          "type": "Rifle",
+          "state": "active",
+          "ammo_clip": 18,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 30
+        }
+      },
+      "match_stats": {
+        "kills": 11,
+        "assists": 5,
+        "deaths": 8,
+        "mvps": 1,
+        "score": 24
+      },
+      "position": "512.10, -240.20, 0.00",
+      "forward": "95.00"
+    },
+    "76561198000000011": {
+      "name": "zephyr",
+      "observer_slot": 0,
+      "team": "T",
+      "activity": "playing",
+      "state": {
+        "health": 88,
+        "armor": 100,
+        "helmet": true,
+        "money": 5200,
+        "round_kills": 1,
+        "round_totaldmg": 121,
+        "equip_value": 4700,
+        "defusekit": false
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "AK-47",
+          "type": "Rifle",
+          "state": "active",
+          "ammo_clip": 30,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 90
+        }
+      },
+      "match_stats": {
+        "kills": 17,
+        "assists": 6,
+        "deaths": 10,
+        "mvps": 3,
+        "score": 35
+      },
+      "position": "-800.00, 420.00, 0.00",
+      "forward": "220.00"
+    },
+    "76561198000000015": {
+      "name": "onyx",
+      "observer_slot": 4,
+      "team": "T",
+      "activity": "playing",
+      "state": {
+        "health": 0,
+        "armor": 0,
+        "helmet": false,
+        "money": 3800,
+        "round_kills": 0,
+        "round_totaldmg": 0,
+        "equip_value": 0,
+        "defusekit": false
+      },
+      "weapons": {
+        "weapon_0": {
+          "name": "AK-47",
+          "type": "Rifle",
+          "state": "holstered",
+          "ammo_clip": 0,
+          "ammo_clip_max": 30,
+          "ammo_reserve": 0
+        }
+      },
+      "match_stats": {
+        "kills": 6,
+        "assists": 5,
+        "deaths": 15,
+        "mvps": 0,
+        "score": 12
+      },
+      "position": "640.00, 110.00, 0.00",
+      "forward": "0.00"
+    }
+  },
+  "bomb": {
+    "state": "planted",
+    "position": "-500.00, 300.00, 0.00",
+    "countdown": "28.5",
+    "player": "76561198000000011"
+  },
+  "phase_countdowns": {
+    "phase": "live",
+    "phase_ends_in": "42.3"
+  }
+}

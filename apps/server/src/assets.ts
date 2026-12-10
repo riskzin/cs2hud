@@ -1,0 +1,201 @@
+import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
+import type { HudState } from '@cs2-hud/shared';
+
+/**
+ * Local assets manifest.
+ *
+ * Photos, logos and cams can live on disk next to the server instead of being
+ * typed into the control plane as URLs. Values are either absolute URLs
+ * (http/https/data/blob) or paths relative to `/assets`.
+ *
+ * Control-plane overrides still win, so an operator can patch a single player
+ * without touching the manifest.
+ */
+
+export const assetManifestSchema = z
+  .object({
+    /** Keyed by team name, short name or sticky id (`a` / `b`). */
+    teams: z
+      .record(
+        z.string(),
+        z
+          .object({
+            logo: z.string().min(1).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    /** Keyed by SteamID64. */
+    players: z
+      .record(
+        z.string(),
+        z
+          .object({
+            photo: z.string().min(1).optional(),
+            cam: z.string().min(1).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+  })
+  .strict();
+
+export type AssetManifest = z.infer<typeof assetManifestSchema>;
+
+export interface AssetSummary {
+  teams: number;
+  players: number;
+}
+
+const ABSOLUTE_URL = /^(https?:|data:|blob:|\/)/i;
+
+/** Turn a manifest value into something an <img src> can use. */
+export function resolveAssetUrl(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (ABSOLUTE_URL.test(trimmed)) return trimmed;
+  return `/assets/${trimmed.replace(/^\.?\//, '')}`;
+}
+
+function hasLocalParentTraversal(value: string): boolean {
+  if (ABSOLUTE_URL.test(value)) return false;
+  return value
+    .split(/[\\/]/)
+    .some((segment) => segment === '..');
+}
+
+/** Validate and normalize a manifest payload; returns null when invalid. */
+export function parseAssetManifest(
+  raw: unknown,
+): { manifest: AssetManifest; summary: AssetSummary } | null {
+  const parsed = assetManifestSchema.safeParse(raw);
+  if (!parsed.success) return null;
+
+  const manifest = parsed.data;
+
+  for (const entry of Object.values(manifest.teams ?? {})) {
+    if (entry.logo && hasLocalParentTraversal(entry.logo)) return null;
+  }
+  for (const entry of Object.values(manifest.players ?? {})) {
+    if (entry.photo && hasLocalParentTraversal(entry.photo)) return null;
+    if (entry.cam && hasLocalParentTraversal(entry.cam)) return null;
+  }
+
+  return { manifest, summary: summarizeManifest(manifest) };
+}
+
+export function summarizeManifest(manifest: AssetManifest): AssetSummary {
+  return {
+    teams: Object.keys(manifest.teams ?? {}).length,
+    players: Object.keys(manifest.players ?? {}).length,
+  };
+}
+
+async function readManifestFile(path: string): Promise<AssetManifest | null> {
+  let text: string;
+  try {
+    text = await readFile(path, 'utf8');
+  } catch {
+    return null;
+  }
+
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    throw new Error(`Assets manifest is not valid JSON: ${path}`);
+  }
+
+  const parsed = parseAssetManifest(raw);
+  if (!parsed) {
+    throw new Error(`Assets manifest does not match the schema: ${path}`);
+  }
+  return parsed.manifest;
+}
+
+export class AssetLibrary {
+  private manifest: AssetManifest = {};
+
+  constructor(
+    private readonly manifestFile: string,
+    private readonly assetsDir: string,
+  ) {}
+
+  getManifest(): AssetManifest {
+    return this.manifest;
+  }
+
+  getManifestFile(): string {
+    return this.manifestFile;
+  }
+
+  getAssetsDir(): string {
+    return this.assetsDir;
+  }
+
+  summary(): AssetSummary {
+    return summarizeManifest(this.manifest);
+  }
+
+  /** Load (or reload) the manifest from disk; a missing file is fine. */
+  async reload(): Promise<AssetSummary> {
+    this.manifest = (await readManifestFile(this.manifestFile)) ?? {};
+    return this.summary();
+  }
+}
+
+function teamKeys(team: HudState['teams']['a']): string[] {
+  return [team.id, team.name, team.shortName].map((key) => key.toLowerCase());
+}
+
+/**
+ * Fill logos/photos/cams from the manifest without mutating the snapshot.
+ * Returns the original state object when nothing changes.
+ */
+export function applyAssetManifest(
+  state: HudState | null,
+  manifest: AssetManifest | null,
+): HudState | null {
+  if (!state || !manifest) return state;
+
+  const teamLogos = new Map<string, string>();
+  for (const [key, entry] of Object.entries(manifest.teams ?? {})) {
+    if (entry.logo) teamLogos.set(key.toLowerCase(), resolveAssetUrl(entry.logo));
+  }
+
+  let next: HudState | null = null;
+  const ensure = (): HudState => {
+    next ??= structuredClone(state);
+    return next;
+  };
+
+  for (const id of ['a', 'b'] as const) {
+    const team = state.teams[id];
+    const logo = teamKeys(team)
+      .map((key) => teamLogos.get(key))
+      .find((value): value is string => Boolean(value));
+
+    if (logo) {
+      ensure().teams[id].logo = logo;
+    }
+  }
+
+  for (const id of ['a', 'b'] as const) {
+    const players = state.teams[id].players;
+    for (const player of players) {
+      const entry = manifest.players?.[player.steamId];
+      if (!entry) continue;
+
+      const target = ensure().teams[id].players.find(
+        (candidate) => candidate.steamId === player.steamId,
+      );
+      if (!target) continue;
+
+      if (entry.photo) target.photo = resolveAssetUrl(entry.photo);
+      if (entry.cam) target.cam = resolveAssetUrl(entry.cam);
+    }
+  }
+
+  return next ?? state;
+}
