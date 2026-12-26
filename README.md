@@ -9,10 +9,11 @@ package with a GSI receiver, a control plane, and overlay routes for broadcast.
 
 - GSI receiver with validation, normalization, WebSocket broadcast and restart
   recovery
-- A 1920×1080 React overlay in an **ESL 2023-style broadcast look**: faceted
-  gold scoreboard bar with a white event/stage kicker strip, HP-width team
-  strips, cam/photo focus bar with sponsor plate, calibrated 300px radar with
-  utility, bomb/defuse timer and round history (Roboto Condensed)
+- A 1920×1080 React overlay: a clean, information-first dark broadcast HUD
+  (navy panels, team-color accents, player portraits, calibrated radar with
+  utility, bomb/defuse timer and round history) with BLAST-2021-inspired
+  additions — a live **Firepower** round win-probability bar, an event/stage
+  line above the scoreboard and a sponsor strip under the focus bar
 - Control room: match/roster/series overrides (including event line, stage and
   sponsor), local assets manifest, OBS scene control, observer focus and
   refresh-all
@@ -184,8 +185,11 @@ curl -X DELETE http://127.0.0.1:31982/api/match
 PUT replaces, PATCH deep-merges (teams and roster entries merge per key),
 DELETE clears. Unknown keys are rejected with HTTP 400. Players marked
 `coach` or `observer` are hidden from the strips and team totals. `event` and
-`stage` fill the scoreboard kicker strip; `sponsor` is shown on the plate under
-the focus bar (plain text or an image URL such as `/assets/sponsors/dhl.png`).
+`stage` fill the event line above the scoreboard; `sponsor` is shown on the
+sponsor strip under the focus bar (plain text or an image URL such as
+`/assets/sponsors/dhl.png`). The Firepower bar under the scoreboard comes from
+the server-side round win-probability estimate (`winProbability`; see
+`THIRD_PARTY_NOTICES.md`).
 Overrides are written to disk even before the first GSI packet arrives, so a
 pre-show setup survives a restart; on boot the saved snapshot and overrides are
 restored even when `MOCK` is on.
@@ -215,23 +219,23 @@ game only exposes the local player.
 
 ## Identity toggles
 
-Team strips render no portraits; the focus bar is the only place player media
-appears, and it only renders a cam/photo when the matching flag is on and a
-picture exists (nothing is reserved otherwise). Team logos appear in the
-scoreboard logo discs whenever a team has one. URL flags:
+Player photos and team logos are independent and collapse completely when
+missing (no initials or placeholder boxes are reserved):
 
 | URL parameter | Effect |
 | --- | --- |
 | `photos=manual` | Focus-bar portrait from control-plane/manifest photos (`photos=1` is an alias) |
 | `photos=steam` | Focus-bar portrait using synced Steam avatars |
 | `cams=1` | Focus-bar webcam/feed URL from `/api/match` (`players[id].cam`); wins over photo |
-| `logos=0` | Hide team logo discs (short names are shown instead) |
-| `flags=1` | Show the country code in the focus bar |
-| `realnames=1` | Show the real name in the focus bar |
+| `logos=0` | Hide team logos in the scoreboard team blocks and strip headers |
+| `flags=1` | Show country codes in team strips and the focus bar |
+| `realnames=1` | Show real names in team strips and the focus bar |
 | `bg=1` | Add a preview background; omit for OBS transparency |
 
-The server resolves one photo per player with the usual precedence
-(control-plane override > manifest > Steam cache), so manual photos win over
+Team-strip row portraits render whenever a player has a photo (control-plane,
+local manifest, or cached Steam avatar); the focus bar's portrait is controlled
+by `photos` and `cams`. The server resolves one photo per player with precedence
+control-plane override > manifest > Steam cache, so manual photos win over
 Steam ones. `cam` accepts any image or MJPEG URL, so an OBS virtual-cam
 snapshot or a still can be used.
 
