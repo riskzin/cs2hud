@@ -45,10 +45,11 @@ npm.cmd install
 
 **Development:** `npm.cmd run dev` runs the server in watch mode on
 `http://127.0.0.1:31982` and Vite on `http://localhost:5173` (strict port):
-`/hud?bg=1` (preview), `/hud` (transparent), `/control`. Vite proxies only
-`/api` and `/ws` to `127.0.0.1:31982` (fixed, even if you change `PORT`); it
-does **not** proxy `/assets`, so manifest-relative images do not load in the
-5173 overlay – use the production build on 31982 or full URLs.
+`/hud?bg=1` (preview), `/hud` (transparent), `/control`. Vite proxies `/api`,
+`/assets` and `/ws` to `127.0.0.1:31982` (fixed, even if you change `PORT`) and
+keeps the browser's Host header so the server's Origin/Host check sees the
+same authority. Manifest-relative assets therefore work in the 5173 dev
+overlay too.
 
 **Production (recommended for shows):**
 
@@ -80,7 +81,8 @@ Set them in PowerShell before `npm.cmd start`, e.g. `$env:MOCK = "0"; npm.cmd st
 | `GSI_URI` | `http://127.0.0.1:<PORT>/gsi` | URI written into the generated/installed GSI config. |
 | `GSI_TEMPLATE` | repo `gamestate_integration_chudhud.cfg` | Alternate template file path used by `/api/gsi/config` and `/api/gsi/install` (packaged builds). |
 | `CONTROL_TOKEN` | unset | When set, non-loopback mutating requests must carry it (see Security). |
-| `ALLOWED_HOSTS` / `ALLOWED_ORIGINS` | unset | Comma-separated extra allowed Host / Origin hostnames or URLs (see Security). |
+| `ALLOWED_HOSTS` | unset | Comma-separated extra allowed `Host` hostnames or URLs (Host header check only; see Security). |
+| `ALLOWED_ORIGINS` | unset | Comma-separated extra allowed origins: bare hostnames allow any port (http/https); full URLs match scheme, hostname and port exactly. |
 | `TRIGGERS_FILE` | `<DATA_DIR>/triggers.json` | Custom trigger definitions (re-read on every call). |
 | `AUTO_SCENE_FILE` | `<DATA_DIR>/auto-scene.json` | Persisted auto-scene mapping (loaded at boot). |
 | `AUTO_OBSERVER_FILE` | `<DATA_DIR>/auto-observer.json` | Persisted auto-observer settings (loaded at boot). |
@@ -110,7 +112,10 @@ the generated config below.
 active `PORT`/`GSI_URI` and optional `GSI_TOKEN`:
 
 - `GET /api/gsi/config` → `{ filename, uri, tokenRequired, cfg }`; the generated
-  text includes `"auth" { "token" "…" }` when `GSI_TOKEN` is set.
+  text includes `"auth" { "token" "…" }` when `GSI_TOKEN` is set. While
+  `GSI_TOKEN` is set, non-loopback requests must also present `CONTROL_TOKEN`
+  (`x-control-token` or `?token=`) or they receive 401 (token configured but
+  missing/wrong) or 403 (no `CONTROL_TOKEN` configured).
 - `GET /api/gsi/install` → scans Steam (registry `SteamPath`,
   `libraryfolders.vdf`, default Steam folders) and returns
   `candidates: [{ cfgDir, library, exists, installed }]` (`installed` = our cfg
@@ -171,7 +176,7 @@ boxes, empty wrappers or reserved space:
 
 | Parameter | Values | Effect |
 | --- | --- | --- |
-| `photos` | omitted/off, `manual`, `1`/`true` (alias of manual), `steam` | Gates the **focus-pill** portrait. `manual` = control-plane/manifest photos, `steam` = synced Steam avatars; the server resolves one image per player (control plane > manifest > Steam cache), so both enable that resolved photo. |
+| `photos` | omitted/off, `manual`, `1`/`true` (aliases of manual), `steam` | Gates the **focus-pill** portrait. `manual` and `steam` are both enable flags for the resolved player photo; the server picks one image per player with precedence control-plane override > local manifest > Steam avatar cache. There is no separate source filter. |
 | `cams` | `1` | Shows the focused player's `cam` URL (image or MJPEG) in the focus pill; wins over the photo when both are enabled and present. |
 | `logos` | `0` hides; default shows | Team logos in the scoreboard team blocks and strip headers when a team has one; with `logos=0` (or no logo) no logo tile is shown. |
 | `flags` | `1` | Shows the 2-letter country code in team-strip rows and the focus pill (from roster overrides). |
@@ -743,8 +748,9 @@ on-screen STALE badge** on the overlay – use `/api/health` or *Live state*.
 | Layer not visible over CS2, or mouse interacts with it | Exclusive fullscreen, wrong `--display`, server not reachable, or click-through toggled | Use Windowed/Fullscreen Windowed; check `--display=N`; check the layer console for load retries; press `Ctrl+Alt+Shift+M` to toggle click-through. |
 | Layer ignores `--display` / `--route`, or exits on start | npm swallowed the flag, or `--server`/`--url` is not a valid `http(s)` URL | Use `npm.cmd run layer -- -- --display=1` or `npm.cmd --workspace @chudhud/layer run start -- --display=1` (or `HUD_URL`/`HUD_SERVER`); pass a full `http://` or `https://` URL. |
 | 403 `Host not allowed` / `Host header required` | Request Host is not loopback, the bind host, `ALLOWED_HOSTS`, or (LAN mode) an IP literal | Use `127.0.0.1`/`localhost`, or add the hostname to `ALLOWED_HOSTS`; in LAN mode prefer IP-literal URLs. |
-| 403 `Origin not allowed` / `Cross-site requests are not allowed` / `Embedding is not allowed` | Cross-origin browser request, cross-site fetch or iframe/embed of HUD pages | Open overlays/control directly (OBS Browser Source is fine); allow trusted origins via `ALLOWED_ORIGINS`/`ALLOWED_HOSTS`; do not embed HUD pages. |
-| 401 `Control token required` from another machine | `CONTROL_TOKEN` is set; a non-GET request from a non-loopback address lacks the token | Send `x-control-token: <token>` or `?token=<token>` (loopback requests are trusted; the remote control-room page does not attach the token – operate `/control` on the host or use API/triggers with the token). |
+| 403 `Origin not allowed` / `Cross-site requests are not allowed` / `Embedding is not allowed` | Cross-origin browser request (including a same-hostname page on another port), cross-site fetch or iframe/embed of HUD pages | Open overlays/control directly (OBS Browser Source is fine); allow trusted origins via `ALLOWED_ORIGINS` (full URL to pin a port, bare hostname to allow any port); do not embed HUD pages. |
+| 401 `Control token required` from another machine | `CONTROL_TOKEN` is set; a non-GET request from a non-loopback address lacks the token | Send `x-control-token: <token>` or `?token=<token>` (loopback requests are trusted; the remote control-room page does not attach the token — operate `/control` on the host or use API/triggers with the token). |
+| 403/401 from `GET /api/gsi/config` | `GSI_TOKEN` is set and the request is non-loopback; `CONTROL_TOKEN` is missing/wrong or not configured | Read the config on the host via loopback, or send `x-control-token`/`?token=` when `CONTROL_TOKEN` is set. |
 
 ## 12. Security notes
 
@@ -752,13 +758,16 @@ on-screen STALE badge** on the overlay – use `/api/health` or *Live state*.
   header matching loopback (`localhost`, `127.0.0.1`, `::1`), the bind host,
   `ALLOWED_HOSTS`, or — only when bound to a non-loopback address — an IP
   literal (`Host not allowed` otherwise), which blocks DNS-rebinding hostnames
-  in every mode. A present `Origin` must match the request host or an allowed
-  host/origin (`Origin not allowed`). Cross-site requests (`Sec-Fetch-Site:
-  cross-site`) and framing/embedding destinations (`iframe`, `embed`, `frame`,
-  `object`, `fencedframe`) are rejected with 403, so HUD pages cannot be
-  embedded in other sites. Use `ALLOWED_HOSTS` / `ALLOWED_ORIGINS`
-  (comma-separated hostnames or URLs) when you deliberately serve a hostname
-  other than loopback, the bind host or an IP literal.
+  in every mode. A present `Origin` must match the request host **and port**
+  (same-origin), or be allowed by `ALLOWED_ORIGINS` (`Origin not allowed`).
+  `ALLOWED_ORIGINS` entries that are bare hostnames allow any port; full URLs
+  match scheme, hostname and port exactly. `ALLOWED_HOSTS` only extends the
+  allowed `Host` header names, not origins. Cross-site requests
+  (`Sec-Fetch-Site: cross-site`) and framing/embedding destinations (`iframe`,
+  `embed`, `frame`, `object`, `fencedframe`) are rejected with 403, so HUD
+  pages cannot be embedded in other sites. Use `ALLOWED_HOSTS` /
+  `ALLOWED_ORIGINS` when you deliberately serve a hostname other than loopback,
+  the bind host or an IP literal.
 - **`GSI_TOKEN`** makes `POST /gsi` require the matching `auth.token`
   (constant-time compare; mismatch/missing → `401 Invalid GSI token`; non-JSON
   content type → 415). Without it any accepted packet is processed.
@@ -766,9 +775,12 @@ on-screen STALE badge** on the overlay – use `/api/health` or *Live state*.
   from non-loopback addresses must present `x-control-token` or `?token=`
   (otherwise `401 Control token required`). `/gsi` is exempt (use `GSI_TOKEN`
   there); `GET`/`HEAD`/`OPTIONS`, WebSocket `/ws` and overlay rendering stay
-  open so remote OBS browser sources keep working. The control-room page does
-  not attach the token, so make changes on the host machine or via API/triggers
-  with the token.
+  open so remote OBS browser sources keep working. The one exception is
+  `GET /api/gsi/config` while `GSI_TOKEN` is set: non-loopback reads require
+  `CONTROL_TOKEN` (401 when configured but missing/wrong, 403 when no
+  `CONTROL_TOKEN` is configured) so the generated config cannot leak the token.
+  The control-room page does not attach the token, so make changes on the host
+  machine or via API/triggers with the token.
 - **Headers & WebSocket:** responses carry a strict Content-Security-Policy,
   `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer`, COOP `same-origin` and a Permissions-Policy
@@ -782,11 +794,13 @@ on-screen STALE badge** on the overlay – use `/api/health` or *Live state*.
   URLs, backslashes and traversal are rejected.
 - **LAN mode warning:** with `HOST=0.0.0.0` and no `CONTROL_TOKEN`, the HTTP
   API, control plane, `/gsi`, `/assets` and WebSocket are exposed to the LAN
-  with **no authentication**. Even with `CONTROL_TOKEN`, read-only routes and
-  overlays stay open. Use it only on a trusted network, never port-forward it,
-  and never expose ChudHUD to the internet. Never commit local assets,
-  `manifest.json`, `data/`, `.env`, `STEAM_API_KEY`, tokens (`GSI_TOKEN`,
-  `CONTROL_TOKEN`) or `OBS_WS_PASSWORD`.
+  with **no authentication** (and `/api/gsi/config` is denied when
+  `GSI_TOKEN` is set and no `CONTROL_TOKEN` exists). Even with
+  `CONTROL_TOKEN`, read-only routes and overlays stay open except for the GSI
+  config restriction above. Use LAN mode only on a trusted network, never
+  port-forward it, and never expose ChudHUD to the internet. Never commit local
+  assets, `manifest.json`, `data/`, `.env`, `STEAM_API_KEY`, tokens
+  (`GSI_TOKEN`, `CONTROL_TOKEN`) or `OBS_WS_PASSWORD`.
 
 ## 13. FAQ, limits and licensing
 
@@ -828,13 +842,18 @@ on-screen STALE badge** on the overlay – use `/api/health` or *Live state*.
 - **Not yet available:** a packaged installer (run from the repo with Node);
   control-room buttons for GSI install, auto-scene, triggers and auto-observer
   (API/trigger only); full 10-player data from non-demo live games; a killfeed.
-- **Licensing:** source code is MIT. Bundled map overview/radar images
-  (SimpleRadar and CS2 overview art) and weapon/grenade silhouettes remain the
-  property of their owners and are included for local/private use – verify
-  licensing before distributing a build or using it at a public event. See
-  `THIRD_PARTY_NOTICES.md` (includes the `mortenlein/eon` ISC notice for the
-  win-probability model and the `drweissbrot/cs-hud` icon notice). Player
-  photos, team logos and cam feeds are not bundled.
+- **Licensing:** source code is MIT (see `LICENSE`). Bundled third-party and
+  game art is not relicensed by MIT: Simple Radar images (`de_cache.webp`,
+  `de_dust2.webp`, `de_mirage.webp`, `de_nuke.webp`, `de_nuke_lower.webp`) are
+  © TLDR Media, all rights reserved and included for local/private use only;
+  Counter-Strike 2 overview/radar images (`de_ancient.png`, `de_anubis.png`,
+  `de_inferno.png`, `de_overpass.png`, `de_train.png`, `de_train_lower.png`,
+  `de_vertigo.png`, `de_vertigo_lower.png`) and the weapon/grenade silhouettes
+  depict Valve's game assets. Verify permission/licensing before distributing a
+  build or using the art at a public event. See `THIRD_PARTY_NOTICES.md` for
+  exact origins and the `mortenlein/eon` (win-probability model) and
+  `drweissbrot/cs-hud` (icon glyphs) ISC notices. Player photos, team logos and
+  cam feeds are not bundled; documentation screenshots may show demo imagery.
 
 ## 14. API quick reference (scripting)
 
