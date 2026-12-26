@@ -1091,10 +1091,17 @@ app.all('/api/*', (_req, res) => {
 
 const publicDir = fileURLToPath(new URL('../public', import.meta.url));
 
+/* mime@1.6 (via express 4) predates AVIF; serve it explicitly so `nosniff` allows <img> to draw it. */
+const ASSET_CONTENT_TYPES: Record<string, string> = {
+  '.avif': 'image/avif',
+};
+
 /* User-provided assets are never allowed to run as documents/scripts. */
-app.use('/assets', (_req, res, next) => {
+app.use('/assets', (req, res, next) => {
   res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  const contentType = ASSET_CONTENT_TYPES[path.extname(req.path).toLowerCase()];
+  if (contentType) res.setHeader('Content-Type', contentType);
   next();
 });
 app.use('/assets', express.static(assetsDir, { index: false }));
