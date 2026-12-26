@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { HudState, MatchFormat, TeamState } from '@chudhud/shared';
 import { mapShortName, seriesWinsNeeded } from '@chudhud/shared';
 import { TeamLogo } from '@/components/Avatar';
@@ -41,7 +42,10 @@ function TeamSide({
   format: MatchFormat;
 }) {
   return (
-    <div className={`prod-team prod-team--${align}`}>
+    <div
+      className={`prod-team prod-team--${align}`}
+      style={{ '--team-color': team.color } as CSSProperties}
+    >
       <TeamLogo team={team} size={72} />
       <div>
         <div className="prod-team-name">{team.name}</div>

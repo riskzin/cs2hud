@@ -9,11 +9,12 @@ package with a GSI receiver, a control plane, and overlay routes for broadcast.
 
 - GSI receiver with validation, normalization, WebSocket broadcast and restart
   recovery
-- A 1920×1080 React overlay: a clean, information-first dark broadcast HUD
-  (navy panels, team-color accents, player portraits, calibrated radar with
-  utility, bomb/defuse timer and round history) with BLAST-2021-inspired
-  additions — a live **Firepower** round win-probability bar, an event/stage
-  line above the scoreboard and a sponsor strip under the focus bar
+- A 1920×1080 React overlay: a compact, Apple-like minimal glass HUD (SF-style
+  typography, frosted translucent panels, hairline separators, bottom-anchored
+  team strips, pill focus bar, 300px radar with utility, bomb/defuse timer and
+  round history) with BLAST-2021-inspired touches — a live win-probability bar
+  under the scoreboard, an event/stage line above it and a sponsor chip in the
+  focus pill
 - Control room: match/roster/series overrides (including event line, stage and
   sponsor), local assets manifest, OBS scene control, observer focus and
   refresh-all
@@ -185,11 +186,11 @@ curl -X DELETE http://127.0.0.1:31982/api/match
 PUT replaces, PATCH deep-merges (teams and roster entries merge per key),
 DELETE clears. Unknown keys are rejected with HTTP 400. Players marked
 `coach` or `observer` are hidden from the strips and team totals. `event` and
-`stage` fill the event line above the scoreboard; `sponsor` is shown on the
-sponsor strip under the focus bar (plain text or an image URL such as
-`/assets/sponsors/dhl.png`). The Firepower bar under the scoreboard comes from
-the server-side round win-probability estimate (`winProbability`; see
-`THIRD_PARTY_NOTICES.md`).
+`stage` fill the event line above the scoreboard; `sponsor` is shown as a chip
+at the right end of the focus pill (plain text or an image URL such as
+`/assets/sponsors/dhl.png`). The win-probability bar under the scoreboard
+(`WIN PROBABILITY` caption) comes from the server-side round win-probability
+estimate (`winProbability`; see `THIRD_PARTY_NOTICES.md`).
 Overrides are written to disk even before the first GSI packet arrives, so a
 pre-show setup survives a restart; on boot the saved snapshot and overrides are
 restored even when `MOCK` is on.

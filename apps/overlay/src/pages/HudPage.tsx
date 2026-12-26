@@ -26,7 +26,7 @@ export function HudPage() {
   );
 
   if (!state) {
-    return <Waiting connected={connected} />;
+    return <Waiting connected={connected} preview={background} />;
   }
 
   return (
@@ -134,11 +134,21 @@ function findFocusedPlayer(
   return null;
 }
 
-function Waiting({ connected }: { connected: boolean }) {
+function Waiting({
+  connected,
+  preview,
+}: {
+  connected: boolean;
+  preview: boolean;
+}) {
+  // Keep the live overlay transparent when there is no game data yet; only
+  // show the waiting card in preview mode (?bg=1), and never brand it with the
+  // tool's own name — broadcast surfaces belong to the event/teams.
+  if (!preview) return null;
+
   return (
     <div className="stage-root stage-root--bg">
       <div className="waiting panel">
-        <div className="waiting-kicker">ChudHUD · CS2 HUD</div>
         <h1>{connected ? 'Waiting for game data' : 'Connecting to HUD server'}</h1>
         <p>
           {connected

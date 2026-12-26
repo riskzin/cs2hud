@@ -712,7 +712,6 @@ export function createMockState(): HudState {
       leftTeamId: 'a',
       event: 'AURORA INVITATIONAL 2026 | DAY 2',
       stage: 'GRAND FINAL',
-      sponsor: 'CHUDHUD',
       veto: [
         { map: 'de_ancient', action: 'ban', team: 'b' },
         { map: 'de_mirage', action: 'pick', team: 'a' },

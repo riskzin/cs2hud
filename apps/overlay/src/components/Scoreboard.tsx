@@ -23,10 +23,13 @@ export function Scoreboard({
   const seriesNeeded = seriesWinsNeeded(state.match.format);
   const urgent = state.phase === 'live' && remaining <= 10;
 
+  // Never put the tool's own name on the broadcast layer: fall back to plain
+  // match info when the operator has not set an event line.
   const eventLine =
     [state.match.event?.trim(), state.match.stage?.trim()]
       .filter(Boolean)
-      .join(' · ') || `ChudHUD · ${state.match.format}`;
+      .join(' · ') ||
+    `${state.match.format} · MAP ${state.match.mapNumber}`;
 
   // BLAST-style firepower bar: model estimate of each side's round win odds.
   const ctProb = state.winProbability;
