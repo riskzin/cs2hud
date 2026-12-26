@@ -11,7 +11,11 @@ import { JsonStateRepository } from './persistence';
 import { SteamAvatars } from './steam';
 import { createObsClientFromEnv } from './obs';
 import { AssetLibrary } from './assets';
-import { isAllowedLocalRequest, isLoopbackBind } from './guard';
+import {
+  isAllowedLocalRequest,
+  isAuthorizedGsiToken,
+  isLoopbackBind,
+} from './guard';
 import {
   Cs2Console,
   buildObserverStepCommand,
@@ -23,6 +27,7 @@ import {
 const PORT = Number(process.env.PORT ?? 31982);
 const HOST = process.env.HOST ?? '127.0.0.1';
 const MOCK = process.env.MOCK !== '0';
+const GSI_TOKEN = process.env.GSI_TOKEN;
 
 const dataDir = fileURLToPath(new URL('../data', import.meta.url));
 const stateFile = process.env.STATE_FILE ?? path.join(dataDir, 'state.json');
@@ -107,6 +112,12 @@ app.post('/gsi', (req, res) => {
   const parsed = gsiPayloadSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: 'Invalid GSI payload' });
+    return;
+  }
+
+  const auth = (parsed.data.auth ?? {}) as { token?: unknown };
+  if (!isAuthorizedGsiToken(auth.token, GSI_TOKEN)) {
+    res.status(401).json({ ok: false, error: 'Invalid GSI token' });
     return;
   }
 
@@ -502,6 +513,9 @@ server.listen(PORT, HOST, () => {
   console.log(`  HUD:     http://${displayHost}:${PORT}/hud`);
   console.log(`  Control: http://${displayHost}:${PORT}/control`);
   console.log(`  Mock:    ${MOCK ? 'on until the first GSI packet' : 'off'}`);
+  console.log(
+    `  GSI auth: ${GSI_TOKEN ? 'token required (GSI_TOKEN)' : 'off (no GSI_TOKEN)'}`,
+  );
   console.log(
     `  OBS:     ${
       obs

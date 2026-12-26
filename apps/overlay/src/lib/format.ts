@@ -40,6 +40,8 @@ export function phaseLabel(phase: Phase): string {
       return 'MAP OVER';
     case 'paused':
       return 'PAUSED';
+    case 'warmup':
+      return 'WARMUP';
     default:
       return 'WAITING';
   }

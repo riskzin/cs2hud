@@ -1,15 +1,76 @@
-import type { HudState, RoundResult } from '@chudhud/shared';
+import {
+  OVERTIME_MAX_ROUNDS,
+  type GsiPayload,
+  type HudState,
+  type RoundMethod,
+  type RoundResult,
+  type Side,
+} from '@chudhud/shared';
 
 const MAX_HISTORY = 12;
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function sideFromReason(reason: string | undefined): Side | undefined {
+  if (!reason) return undefined;
+  const lower = reason.toLowerCase();
+  if (lower.startsWith('ct_')) return 'CT';
+  if (lower.startsWith('t_')) return 'T';
+  return undefined;
+}
+
+function methodFromReason(reason: string | undefined): RoundMethod | undefined {
+  if (!reason) return undefined;
+  const lower = reason.toLowerCase();
+  if (lower.endsWith('_defuse')) return 'defuse';
+  if (lower.endsWith('_bomb')) return 'bomb';
+  if (lower.endsWith('_elimination')) return 'elimination';
+  if (lower.endsWith('_time')) return 'time';
+  return undefined;
+}
+
 /**
- * Round winners are not in GSI, so infer them from score changes and record
- * the ending condition when the packet reveals one (bomb exploded/defused).
+ * Look up the outcome for a displayed round in `map.round_wins`.
+ *
+ * Keys are usually one-based global round numbers, but some CS2 builds reset
+ * the map on every overtime (keys restart at 1), so overtime rounds also try
+ * the key relative to the current overtime block.
+ */
+function reasonForRound(
+  roundWins: Record<string, unknown> | undefined,
+  round: number,
+  maxRounds: number,
+): string | undefined {
+  if (!roundWins) return undefined;
+
+  const direct = roundWins[String(round)];
+  if (typeof direct === 'string' && direct) return direct;
+
+  if (round > maxRounds) {
+    const intoOvertime = round - maxRounds;
+    const key = ((intoOvertime - 1) % OVERTIME_MAX_ROUNDS) + 1;
+    const relative = roundWins[String(key)];
+    if (typeof relative === 'string' && relative) return relative;
+  }
+  return undefined;
+}
+
+/**
+ * Round winners are not in GSI `round.win_team` for every packet, so the
+ * authoritative signal is the score change between the previous and current
+ * snapshot. When `map.round_wins` / `round.bomb` are present they supply the
+ * exact ending condition (defuse, bomb, elimination, time); otherwise the
+ * method falls back to the previous bomb state (or unknown).
  */
 export function updateRoundHistory(
   history: RoundResult[],
   previous: HudState | null,
   current: HudState,
+  raw?: GsiPayload | null,
 ): RoundResult[] {
   if (!previous) return history;
   if (previous.match.mapName !== current.match.mapName) return [];
@@ -18,23 +79,45 @@ export function updateRoundHistory(
   const aScored = current.teams.a.score > previous.teams.a.score;
   const bScored = current.teams.b.score > previous.teams.b.score;
   if (!aScored && !bScored) return history;
+  if (aScored && bScored) return history;
 
   const round = previous.round;
   if (history.some((entry) => entry.round === round)) return history;
 
-  const method =
-    previous.bomb.state === 'exploded'
-      ? 'bomb'
-      : previous.bomb.state === 'defused'
-        ? 'defuse'
-        : 'unknown';
+  const rawRound = asRecord(raw?.round);
+  const rawMap = asRecord(raw?.map);
+  const roundWins = asRecord(rawMap?.round_wins);
+  const reason = reasonForRound(roundWins, round, current.maxRounds);
+
+  const winner: 'a' | 'b' = aScored ? 'a' : 'b';
+
+  // The side naming in the reason must agree with the side of the team that
+  // scored; if the packet arrived after a halftime swap, ignore the reason.
+  const winnerSide = current.teams[winner].side;
+  const reasonSide = sideFromReason(reason);
+  const reasonMatchesWinner = !reasonSide || reasonSide === winnerSide;
+
+  let method: RoundMethod =
+    (reasonMatchesWinner ? methodFromReason(reason) : undefined) ?? 'unknown';
+
+  if (method === 'unknown') {
+    const roundBomb =
+      typeof rawRound?.bomb === 'string'
+        ? rawRound.bomb.toLowerCase()
+        : '';
+    if (roundBomb === 'exploded') method = 'bomb';
+    else if (roundBomb === 'defused') method = 'defuse';
+    else if (previous.bomb.state === 'exploded') method = 'bomb';
+    else if (previous.bomb.state === 'defused') method = 'defuse';
+  }
 
   const entry: RoundResult = {
     round,
-    winner: aScored ? 'a' : 'b',
+    winner,
     method,
     scoreA: current.teams.a.score,
     scoreB: current.teams.b.score,
+    ...(reason && reasonMatchesWinner ? { reason } : {}),
   };
 
   return [...history, entry].slice(-MAX_HISTORY);

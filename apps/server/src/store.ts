@@ -182,11 +182,13 @@ export class GameStore extends EventEmitter {
     );
 
     this.adr.advance(previous, result.state.round, result.state.match.mapName);
+    this.adr.observe(result.state);
     this.radar.smooth(result.state);
     result.state.roundHistory = updateRoundHistory(
       previous?.roundHistory ?? [],
       previous,
       result.state,
+      raw,
     );
     for (const team of [result.state.teams.a, result.state.teams.b]) {
       for (const player of team.players) {

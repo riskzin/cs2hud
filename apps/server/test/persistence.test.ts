@@ -103,7 +103,7 @@ describe('restart recovery', () => {
 
     const second = new GameStore({ mock: false, repository: repo });
     assert.equal(second.getSource(), 'gsi');
-    assert.equal(second.getState()?.round, 5);
+    assert.equal(second.getState()?.round, 6, 'raw map.round 5 live displays as 6');
     assert.equal(second.getState()?.teams.a.name, 'AURORA');
     assert.equal(second.getState()?.teams.a.players[0].name, 'p1');
   });

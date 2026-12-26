@@ -51,3 +51,26 @@ export function isAllowedLocalRequest(
   }
   return true;
 }
+
+/**
+ * Optional shared secret for POST /gsi (`GSI_TOKEN` env, matching the
+ * `auth.token` value in the GSI cfg). When no token is configured every
+ * packet is accepted; otherwise the token must match exactly.
+ */
+export function isAuthorizedGsiToken(
+  received: unknown,
+  expected: string | undefined,
+): boolean {
+  if (!expected) return true;
+  if (typeof received !== 'string') return false;
+
+  const left = Buffer.from(received);
+  const right = Buffer.from(expected);
+  if (left.length !== right.length) return false;
+
+  let diff = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    diff |= left[index] ^ right[index];
+  }
+  return diff === 0;
+}

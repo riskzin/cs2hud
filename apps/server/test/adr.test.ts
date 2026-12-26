@@ -157,4 +157,39 @@ describe('ADR tracker', () => {
     tracker.advance(snapshot(2, 'de_mirage', { p1: 100 }), 9, 'de_mirage');
     assert.equal(tracker.adrFor('p1'), 0);
   });
+
+  it('keeps the highest round damage when CS2 zeroes it on death', () => {
+    const tracker = new AdrTracker();
+    tracker.advance(null, 1, 'de_mirage');
+    tracker.observe(snapshot(1, 'de_mirage', { p1: 140 }));
+    tracker.observe(snapshot(1, 'de_mirage', { p1: 0 })); // died: GSI zeroed the damage
+    tracker.advance(snapshot(1, 'de_mirage', { p1: 0 }), 2, 'de_mirage');
+    assert.equal(tracker.adrFor('p1'), 140);
+
+    tracker.observe(snapshot(2, 'de_mirage', { p1: 60 }));
+    tracker.advance(snapshot(2, 'de_mirage', { p1: 60 }), 3, 'de_mirage');
+    assert.equal(tracker.adrFor('p1'), 100);
+  });
+
+  it('ignores observations from another round or map', () => {
+    const tracker = new AdrTracker();
+    tracker.advance(null, 1, 'de_mirage');
+    tracker.observe(snapshot(2, 'de_mirage', { p1: 999 }));
+    tracker.observe(snapshot(1, 'de_inferno', { p1: 999 }));
+    tracker.advance(snapshot(1, 'de_mirage', { p1: 50 }), 2, 'de_mirage');
+    assert.equal(tracker.adrFor('p1'), 50);
+  });
+
+  it('restores pending round damage from a snapshot', () => {
+    const tracker = new AdrTracker();
+    tracker.advance(null, 1, 'de_mirage');
+    tracker.observe(snapshot(1, 'de_mirage', { p1: 120 }));
+    const saved = tracker.snapshot();
+    assert.equal(saved.pending?.p1, 120);
+
+    const restored = new AdrTracker();
+    restored.restore(saved);
+    restored.advance(snapshot(1, 'de_mirage', { p1: 0 }), 2, 'de_mirage');
+    assert.equal(restored.adrFor('p1'), 120);
+  });
 });

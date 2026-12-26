@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createMockState, type HudState } from '@chudhud/shared';
+import {
+  createMockState,
+  type GsiPayload,
+  type HudState,
+} from '@chudhud/shared';
 import { updateRoundHistory } from '../src/rounds';
 
 function snapshot(
@@ -110,5 +114,87 @@ describe('round history', () => {
     assert.equal(history.length, 12);
     assert.equal(history[0].round, 8);
     assert.equal(history[11].round, 19);
+  });
+
+  const raw = (data: Partial<GsiPayload>): GsiPayload => data as GsiPayload;
+
+  it('uses map.round_wins for the outcome method and reason', () => {
+    const history = updateRoundHistory(
+      [],
+      snapshot({ round: 5, scoreA: 3, scoreB: 2 }),
+      snapshot({ round: 5, scoreA: 3, scoreB: 3 }),
+      raw({ map: { round_wins: { '5': 't_win_bomb' } }, round: {} }),
+    );
+    assert.equal(history[0].winner, 'b');
+    assert.equal(history[0].method, 'bomb');
+    assert.equal(history[0].reason, 't_win_bomb');
+  });
+
+  it('records defuse, elimination and time outcomes', () => {
+    const cases: Array<[string, 'a' | 'b', string]> = [
+      ['ct_win_defuse', 'a', 'defuse'],
+      ['ct_win_elimination', 'a', 'elimination'],
+      ['t_win_elimination', 'b', 'elimination'],
+      ['ct_win_time', 'a', 'time'],
+    ];
+    for (const [reason, winner, method] of cases) {
+      const before = snapshot({ round: 5, scoreA: 3, scoreB: 2 });
+      const after = snapshot({
+        round: 5,
+        scoreA: winner === 'a' ? 4 : 3,
+        scoreB: winner === 'b' ? 3 : 2,
+      });
+      const history = updateRoundHistory(
+        [],
+        before,
+        after,
+        raw({ map: { round_wins: { '5': reason } }, round: {} }),
+      );
+      assert.equal(history[0].winner, winner, reason);
+      assert.equal(history[0].method, method, reason);
+      assert.equal(history[0].reason, reason);
+    }
+  });
+
+  it('finds overtime outcomes when round_wins resets its keys', () => {
+    const history = updateRoundHistory(
+      [],
+      snapshot({ round: 25, scoreA: 12, scoreB: 13 }),
+      snapshot({ round: 25, scoreA: 12, scoreB: 14 }),
+      raw({ map: { round_wins: { '1': 't_win_elimination' } }, round: {} }),
+    );
+    assert.equal(history[0].round, 25);
+    assert.equal(history[0].winner, 'b');
+    assert.equal(history[0].method, 'elimination');
+  });
+
+  it('ignores a reason whose side disagrees with the scoreboard winner', () => {
+    const history = updateRoundHistory(
+      [],
+      snapshot({ round: 5, scoreA: 3, scoreB: 2 }),
+      snapshot({ round: 5, scoreA: 3, scoreB: 3 }),
+      raw({ map: { round_wins: { '5': 'ct_win_defuse' } }, round: {} }),
+    );
+    assert.equal(history[0].winner, 'b');
+    assert.equal(history[0].method, 'unknown');
+    assert.equal(history[0].reason, undefined);
+  });
+
+  it('falls back to round.bomb when round_wins is missing', () => {
+    const exploded = updateRoundHistory(
+      [],
+      snapshot({ round: 5, scoreA: 3, scoreB: 2 }),
+      snapshot({ round: 5, scoreA: 3, scoreB: 3 }),
+      raw({ round: { bomb: 'exploded' } }),
+    );
+    assert.equal(exploded[0].method, 'bomb');
+
+    const defused = updateRoundHistory(
+      [],
+      snapshot({ round: 5, scoreA: 3, scoreB: 2 }),
+      snapshot({ round: 5, scoreA: 4, scoreB: 2 }),
+      raw({ round: { bomb: 'defused' } }),
+    );
+    assert.equal(defused[0].method, 'defuse');
   });
 });

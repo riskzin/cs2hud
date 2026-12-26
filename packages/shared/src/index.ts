@@ -14,6 +14,7 @@ export type Phase =
   | 'over'
   | 'gameover'
   | 'paused'
+  | 'warmup'
   | 'unknown';
 
 export type WeaponKind =
@@ -88,6 +89,20 @@ export interface PlayerState {
   radar?: RadarPosition;
   worldPosition?: WorldPosition;
   flashed: number;
+  /** Clan tag shown in GSI (`clan`), when present. */
+  clan?: string;
+  /** GSI `state.burning` > 0 (standing in fire). */
+  burning?: boolean;
+  /** GSI `state.smoked` > 0 (inside smoke). */
+  smoked?: boolean;
+  /** Headshot kills this round (`state.round_killhs`). */
+  roundHeadshots?: number;
+  /** Round MVPs (`match_stats.mvps`). */
+  mvps?: number;
+  /** Scoreboard score (`match_stats.score`). */
+  score?: number;
+  /** True while the player carries the C4 (detected from their weapons). */
+  hasBomb?: boolean;
 }
 
 export interface TeamState {
@@ -105,6 +120,8 @@ export interface TeamState {
   /** Estimated loss bonus from consecutive round losses (1400–3400). */
   lossBonus: number;
   alive: number;
+  /** Tactical timeouts left (`timeouts_remaining`), when GSI reports it. */
+  timeoutsRemaining?: number;
 }
 
 export interface VetoStep {
@@ -120,6 +137,12 @@ export interface MatchState {
   mapNumber: number;
   leftTeamId: 'a' | 'b';
   veto: VetoStep[];
+  /** Broadcast kicker line, e.g. "IEM Cologne 2023 | Day 10". */
+  event?: string;
+  /** Stage / match label, e.g. "Grand Final". */
+  stage?: string;
+  /** Sponsor text or image URL under the focused-player card. */
+  sponsor?: string;
 }
 
 export type BombStatus =
@@ -135,9 +158,22 @@ export interface BombState {
   countdown: number;
   site?: 'A' | 'B';
   radar?: { x: number; y: number };
+  /**
+   * GSI reports `bomb.state = "defusing"` while a CT holds the defuse. That is
+   * normalized to `state: "planted"` with `defusing: true` so timers and the
+   * radar keep rendering the planted bomb.
+   */
+  defusing?: boolean;
+  /** GSI `bomb.state = "planting"` (normalized to `state: "carried"`). */
+  planting?: boolean;
 }
 
-export type RoundMethod = 'bomb' | 'defuse' | 'unknown';
+export type RoundMethod =
+  | 'bomb'
+  | 'defuse'
+  | 'elimination'
+  | 'time'
+  | 'unknown';
 
 export interface RoundResult {
   round: number;
@@ -145,6 +181,8 @@ export interface RoundResult {
   method: RoundMethod;
   scoreA: number;
   scoreB: number;
+  /** Raw GSI round_wins outcome, e.g. `ct_win_defuse` or `t_win_bomb`. */
+  reason?: string;
 }
 
 export type WorldGrenadeType =
@@ -166,6 +204,10 @@ export interface WorldGrenade {
   x: number;
   y: number;
   flames?: Array<{ x: number; y: number }>;
+  /** GSI `lifetime` in seconds (age of the entity), when reported. */
+  lifetime?: number;
+  /** GSI `effecttime` in seconds (smoke/decoy duration), when reported. */
+  effectTime?: number;
 }
 
 export interface HudState {
@@ -181,6 +223,10 @@ export interface HudState {
   bomb: BombState;
   roundHistory: RoundResult[];
   grenades: WorldGrenade[];
+  /** Raw GSI `map.phase`: warmup, live, intermission, gameover. */
+  mapPhase?: string;
+  /** Which side called the current tactical timeout (`timeout_ct` / `timeout_t`). */
+  timeoutSide?: Side;
 }
 
 /* ------------------------------------------------------------------ *
@@ -212,12 +258,14 @@ export type GsiPayload = z.infer<typeof gsiPayloadSchema>;
  * Constants and helpers
  * ------------------------------------------------------------------ */
 
-export const CT_COLOR = '#2f7fb2';
+/* ESL 2023 broadcast palette: CT reads as broadcast blue, T as gold. */
+export const CT_COLOR = '#0b74c8';
 export const T_COLOR = '#c99216';
 
 export const MAP_NAMES: Record<string, string> = {
   de_ancient: 'Ancient',
   de_anubis: 'Anubis',
+  de_cache: 'Cache',
   de_dust2: 'Dust II',
   de_inferno: 'Inferno',
   de_mirage: 'Mirage',
@@ -245,6 +293,50 @@ export function mapShortName(mapName: string): string {
 /** Series wins needed to take the match (0 for BO1, where none are shown). */
 export function seriesWinsNeeded(format: MatchFormat): number {
   return format === 'BO5' ? 3 : format === 'BO3' ? 2 : 0;
+}
+
+/** CS2 overtime is MR3: six rounds per overtime, first to four wins it. */
+export const OVERTIME_MAX_ROUNDS = 6;
+
+export interface OvertimeState {
+  isOvertime: boolean;
+  /** 1 for the first overtime, 2 for the second, ... 0 in regulation. */
+  overtime: number;
+  /** Score at which a team is on match point (in regulation or this overtime). */
+  matchPointAtScore: number;
+  /** Round index (1..6) inside the current overtime, 0 in regulation. */
+  roundInOvertime: number;
+}
+
+/**
+ * Overtime position for a one-based displayed round number. Mirrors CS2's
+ * MR12 regulation + MR3 overtime rules (overtime keeps counting up: 25+).
+ */
+export function overtimeState(
+  round: number,
+  maxRounds = 24,
+  overtimeRounds = OVERTIME_MAX_ROUNDS,
+): OvertimeState {
+  const safeRound = Math.max(0, Math.floor(round));
+  const safeMax = Math.max(2, Math.floor(maxRounds));
+  const safeOvertime = Math.max(2, Math.floor(overtimeRounds));
+  if (safeRound <= safeMax) {
+    return {
+      isOvertime: false,
+      overtime: 0,
+      matchPointAtScore: Math.floor(safeMax / 2),
+      roundInOvertime: 0,
+    };
+  }
+  const roundsInOvertime = safeRound - safeMax;
+  const overtime = Math.floor((roundsInOvertime - 1) / safeOvertime) + 1;
+  return {
+    isOvertime: true,
+    overtime,
+    matchPointAtScore:
+      safeMax / 2 + safeOvertime / 2 + (overtime - 1) * (safeOvertime / 2),
+    roundInOvertime: ((roundsInOvertime - 1) % safeOvertime) + 1,
+  };
 }
 
 export function emptyGrenades(): Grenades {
@@ -594,6 +686,9 @@ export function createMockState(): HudState {
       mapDisplayName: 'Mirage',
       mapNumber: 2,
       leftTeamId: 'a',
+      event: 'AURORA INVITATIONAL 2026 | DAY 2',
+      stage: 'GRAND FINAL',
+      sponsor: 'CHUDHUD',
       veto: [
         { map: 'de_ancient', action: 'ban', team: 'b' },
         { map: 'de_mirage', action: 'pick', team: 'a' },

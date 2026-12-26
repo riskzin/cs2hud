@@ -53,20 +53,27 @@ function roster(prefix: string, names: string[], team: 'CT' | 'T'): Raw[] {
 
 interface PacketOptions {
   mapName?: string;
+  mapPhase?: string;
   round?: number;
   numRounds?: number;
   ctName?: string;
   tName?: string;
   ctScore?: number;
   tScore?: number;
+  ctTimeouts?: number;
+  tTimeouts?: number;
   matchesToWin?: number;
   seriesWonCt?: number;
   seriesWonT?: number;
+  roundWins?: Record<string, string>;
   players?: Raw[];
   bomb?: Raw;
   grenades?: Record<string, Raw>;
   phase?: string;
   phaseEndsIn?: string;
+  roundPhase?: string;
+  winTeam?: string;
+  roundBomb?: string;
 }
 
 function packet(options: PacketOptions = {}): GsiPayload {
@@ -76,12 +83,15 @@ function packet(options: PacketOptions = {}): GsiPayload {
     map: {
       mode: 'competitive',
       name: options.mapName ?? 'de_mirage',
-      phase: 'live',
+      phase: options.mapPhase ?? 'live',
       round: options.round ?? 1,
       num_rounds: options.numRounds ?? 24,
       team_ct: {
         name: options.ctName ?? '',
         score: options.ctScore ?? 0,
+        ...(options.ctTimeouts !== undefined
+          ? { timeouts_remaining: options.ctTimeouts }
+          : {}),
         ...(options.seriesWonCt !== undefined
           ? { matches_won_this_series: options.seriesWonCt }
           : {}),
@@ -89,6 +99,9 @@ function packet(options: PacketOptions = {}): GsiPayload {
       team_t: {
         name: options.tName ?? '',
         score: options.tScore ?? 0,
+        ...(options.tTimeouts !== undefined
+          ? { timeouts_remaining: options.tTimeouts }
+          : {}),
         ...(options.seriesWonT !== undefined
           ? { matches_won_this_series: options.seriesWonT }
           : {}),
@@ -96,8 +109,13 @@ function packet(options: PacketOptions = {}): GsiPayload {
       ...(options.matchesToWin !== undefined
         ? { num_matches_to_win_series: options.matchesToWin }
         : {}),
+      ...(options.roundWins ? { round_wins: options.roundWins } : {}),
     },
-    round: { phase: 'live' },
+    round: {
+      phase: options.roundPhase ?? 'live',
+      ...(options.winTeam ? { win_team: options.winTeam } : {}),
+      ...(options.roundBomb ? { bomb: options.roundBomb } : {}),
+    },
     allplayers: Object.fromEntries(
       players.map((entry) => [String(entry.steamid), entry]),
     ),
@@ -159,7 +177,8 @@ describe('normalizeGsi (real Mirage fixture)', () => {
   });
 
   it('reads round, phase and timer', () => {
-    assert.equal(state.round, 17);
+    // CS2 map.round is zero-based (completed rounds): raw 17 live is round 18.
+    assert.equal(state.round, 18);
     assert.equal(state.maxRounds, 24);
     assert.equal(state.phase, 'live');
     assert.equal(state.phaseEndsIn, 42.3);
@@ -470,7 +489,7 @@ describe('phase normalization', () => {
     ['timeout', 'paused'],
     ['timeout_ct', 'paused'],
     ['timeout_t', 'paused'],
-    ['warmup', 'unknown'],
+    ['warmup', 'warmup'],
     ['', 'unknown'],
   ];
 
@@ -480,6 +499,40 @@ describe('phase normalization', () => {
       assert.equal(state.phase, expected);
     });
   }
+
+  it('records which side called a tactical timeout', () => {
+    const ct = normalizeGsi(packet({ phase: 'timeout_ct' }), null).state;
+    assert.equal(ct.phase, 'paused');
+    assert.equal(ct.timeoutSide, 'CT');
+
+    const t = normalizeGsi(packet({ phase: 'timeout_t' }), null).state;
+    assert.equal(t.phase, 'paused');
+    assert.equal(t.timeoutSide, 'T');
+
+    const generic = normalizeGsi(packet({ phase: 'paused' }), null).state;
+    assert.equal(generic.phase, 'paused');
+    assert.equal(generic.timeoutSide, undefined);
+  });
+
+  it('reads map.phase (warmup, intermission, gameover)', () => {
+    const raw: GsiPayload = {
+      map: {
+        name: 'de_mirage',
+        round: 0,
+        phase: 'warmup',
+        team_ct: {},
+        team_t: {},
+      },
+      phase_countdowns: { phase: 'warmup', phase_ends_in: '-20.0' },
+      allplayers: {
+        a0: player('a0', 'p', 'CT'),
+      },
+    };
+    const { state } = normalizeGsi(raw, null);
+    assert.equal(state.mapPhase, 'warmup');
+    assert.equal(state.phase, 'warmup');
+    assert.equal(state.phaseEndsIn, 0);
+  });
 
   it('uses the round section when phase_countdowns is missing', () => {
     const raw: GsiPayload = {
@@ -509,8 +562,33 @@ describe('overtime and map changes', () => {
       packet({ round: 27, numRounds: 24, ctScore: 15, tScore: 15 }),
       null,
     );
-    assert.equal(state.round, 27);
+    assert.equal(state.round, 28);
     assert.equal(state.maxRounds, 24);
+  });
+
+  it('counts the display round from zero-based map.round', () => {
+    const live = normalizeGsi(packet({ round: 0, phase: 'live' }), null);
+    assert.equal(live.state.round, 1, 'raw 0 live is round 1');
+
+    const over = normalizeGsi(packet({ round: 1, phase: 'over' }), null);
+    assert.equal(over.state.round, 1, 'during round-over map.round already advanced');
+
+    const nextFreeze = normalizeGsi(packet({ round: 1, phase: 'freezetime' }), null);
+    assert.equal(nextFreeze.state.round, 2);
+
+    const gameover = normalizeGsi(
+      {
+        ...packet({ round: 24, phase: 'over' }),
+        map: {
+          ...(packet({ round: 24 }).map as Raw),
+          phase: 'gameover',
+        },
+      },
+      null,
+    );
+    assert.equal(gameover.state.round, 24, 'gameover keeps the final round number');
+    assert.equal(gameover.state.phase, 'over');
+    assert.equal(gameover.state.mapPhase, 'gameover');
   });
 
   it('updates the map while preserving assignment and series metadata', () => {
@@ -543,7 +621,7 @@ describe('overtime and map changes', () => {
 
     const inferno = packet({
       mapName: 'de_inferno',
-      round: 1,
+      round: 0,
       ctName: 'AURORA',
       tName: 'VANTA',
       ctScore: 0,
@@ -597,6 +675,67 @@ describe('bomb normalization', () => {
       null,
     );
     assert.equal(state.bomb.state, 'unknown');
+  });
+
+  it('normalizes "defusing" to a planted bomb flagged as defusing', () => {
+    const { state } = normalizeGsi(
+      packet({
+        bomb: {
+          state: 'defusing',
+          countdown: '12.5',
+          position: '-440, -2168, -168',
+        },
+      }),
+      null,
+    );
+    assert.equal(state.bomb.state, 'planted');
+    assert.equal(state.bomb.defusing, true);
+    assert.equal(state.bomb.countdown, 12.5);
+    assert.equal(state.bomb.site, 'A');
+    assert.ok(state.bomb.radar);
+  });
+
+  it('normalizes "planting" to a carried bomb flagged as planting', () => {
+    const { state } = normalizeGsi(
+      packet({ bomb: { state: 'planting', player: 'a0' } }),
+      null,
+    );
+    assert.equal(state.bomb.state, 'carried');
+    assert.equal(state.bomb.planting, true);
+    assert.equal(state.bomb.defusing, undefined);
+  });
+
+  it('keeps counting down when a defusing packet omits countdown', () => {
+    const now = Date.now();
+    const planted = normalizeGsi(
+      packet({
+        players: [player('a0', 'p', 'CT')],
+        bomb: {
+          state: 'planted',
+          countdown: '20.0',
+          position: '-440, -2168, -168',
+        },
+      }),
+      null,
+    ).state;
+    planted.updatedAt = now - 2000;
+
+    const defusing = normalizeGsi(
+      packet({
+        players: [player('a0', 'p', 'CT')],
+        bomb: {
+          state: 'defusing',
+          position: '-440, -2168, -168',
+        },
+      }),
+      planted,
+    ).state;
+    assert.equal(defusing.bomb.state, 'planted');
+    assert.equal(defusing.bomb.defusing, true);
+    assert.ok(
+      defusing.bomb.countdown > 17.4 && defusing.bomb.countdown <= 18.4,
+      `expected ~18s left, got ${defusing.bomb.countdown}`,
+    );
   });
 
   it('clamps a negative countdown to zero', () => {
@@ -807,7 +946,7 @@ describe('normalizeGsi (real 10-player Nuke packet)', () => {
   const { state } = normalizeGsi(fixture, null);
   it('parses a full 5v5 from the demo packet', () => {
     assert.equal(state.match.mapDisplayName, 'Nuke');
-    assert.equal(state.round, 2);
+    assert.equal(state.round, 3, 'raw map.round 2 live is round 3');
     assert.equal(state.teams.a.side, 'CT');
     assert.equal(state.teams.a.score, 2);
     assert.equal(state.teams.b.score, 0);
@@ -1183,5 +1322,195 @@ describe('team naming', () => {
     const { state } = normalizeGsi(generic, first.state, first.assignment);
     assert.equal(state.teams.a.name, 'AURORA');
     assert.equal(state.teams.b.name, 'VANTA');
+  });
+
+  it('maps Cache to its display name', () => {
+    const { state } = normalizeGsi(packet({ mapName: 'de_cache' }), null);
+    assert.equal(state.match.mapDisplayName, 'Cache');
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Extended telemetry: observer slots, player/team fields, grenades
+ * ------------------------------------------------------------------ */
+
+describe('extended player and team telemetry', () => {
+  it('reads burning, smoked, headshots, MVPs, score, clan, bomb carrier and timeouts', () => {
+    const { state } = normalizeGsi(
+      packet({
+        ctTimeouts: 2,
+        tTimeouts: 4,
+        players: [
+          player('a0', 'carrier', 'CT', {
+            clan: 'AUR',
+            state: {
+              burning: 120,
+              smoked: 64,
+              round_killhs: 2,
+              round_kills: 3,
+              flashed: 37,
+            },
+            match_stats: {
+              kills: 12,
+              assists: 3,
+              deaths: 4,
+              mvps: 2,
+              score: 45,
+            },
+            weapons: {
+              weapon_0: { name: 'weapon_c4', type: 'C4' },
+              weapon_1: { name: 'weapon_ak47', type: 'Rifle' },
+            },
+          }),
+        ],
+      }),
+      null,
+    );
+
+    const p = state.teams.a.players[0];
+    assert.equal(p.clan, 'AUR');
+    assert.equal(p.burning, true);
+    assert.equal(p.smoked, true);
+    assert.equal(p.flashed, 37);
+    assert.equal(p.roundHeadshots, 2);
+    assert.equal(p.mvps, 2);
+    assert.equal(p.score, 45);
+    assert.equal(p.hasBomb, true);
+    assert.ok(!p.weapons.some((weapon) => weapon.kind === 'c4'));
+    assert.equal(state.teams.a.timeoutsRemaining, 2);
+    assert.equal(state.teams.b.timeoutsRemaining, 4);
+  });
+
+  it('keeps the last known observer slot when a packet omits it', () => {
+    const first = normalizeGsi(
+      packet({
+        players: [
+          player('a0', 'p0', 'CT', { observer_slot: 4 }),
+          player('a1', 'p1', 'CT', { observer_slot: 2 }),
+          player('a2', 'p2', 'CT', { observer_slot: 0 }),
+        ],
+      }),
+      null,
+    );
+    assert.deepEqual(
+      first.state.teams.a.players.map((p) => p.name),
+      ['p2', 'p1', 'p0'],
+    );
+
+    const second = normalizeGsi(
+      packet({
+        players: [
+          player('a0', 'p0', 'CT', { observer_slot: undefined }),
+          player('a1', 'p1', 'CT', { observer_slot: undefined }),
+          player('a2', 'p2', 'CT', { observer_slot: 0 }),
+        ],
+      }),
+      first.state,
+      first.assignment,
+    );
+    const byName = new Map(second.state.teams.a.players.map((p) => [p.name, p]));
+    assert.equal(byName.get('p0')?.observerSlot, 4);
+    assert.equal(byName.get('p1')?.observerSlot, 2);
+    assert.deepEqual(
+      second.state.teams.a.players.map((p) => p.name),
+      ['p2', 'p1', 'p0'],
+      'strip order stays stable when slots are omitted',
+    );
+  });
+});
+
+describe('world grenade details', () => {
+  it('keeps lifetime and effecttime for utility timers', () => {
+    const { state } = normalizeGsi(
+      packet({
+        players: [player('a0', 'alpha', 'CT', { position: '0, 0, 0' })],
+        grenades: {
+          smoke: {
+            type: 'smoke',
+            owner: 'a0',
+            position: '0, 0, 0',
+            velocity: '0, 0, 0',
+            lifetime: '3.5',
+            effecttime: '18',
+          },
+          flying: {
+            type: 'frag',
+            owner: 'a0',
+            position: '10, 10, 0',
+            velocity: '5, 0, 0',
+            lifetime: '0.4',
+          },
+        },
+      }),
+      null,
+    );
+    const smoke = state.grenades.find((g) => g.id === 'smoke');
+    const flying = state.grenades.find((g) => g.id === 'flying');
+    assert.equal(smoke?.effectTime, 18);
+    assert.equal(smoke?.lifetime, 3.5);
+    assert.equal(flying?.lifetime, 0.4);
+    assert.equal(flying?.effectTime, undefined);
+  });
+
+  it('falls back to flame ids when reported inferno positions are far off', () => {
+    const { state } = normalizeGsi(
+      packet({
+        mapName: 'de_mirage',
+        players: [player('a0', 'alpha', 'CT', { position: '0, 0, 0' })],
+        grenades: {
+          inferno: {
+            type: 'inferno',
+            owner: 'a0',
+            position: '100, 50, 0',
+            velocity: '0, 0, 0',
+            flames: {
+              flame_100_50_0: '5000, 5000, 0',
+              flame_200_150_0: '5100, 5000, 0',
+            },
+          },
+        },
+      }),
+      null,
+    );
+    const inferno = state.grenades.find((g) => g.id === 'inferno');
+    assert.equal(inferno?.flames?.length, 2);
+    // radarPoint(de_mirage, x=100,y=50) = ((100+3230)/5/1024, (1713-50)/5/1024)
+    const expectedFirst = {
+      x: (100 - -3230) / 5 / 1024,
+      y: (1713 - 50) / 5 / 1024,
+    };
+    assert.ok(
+      Math.abs((inferno?.flames?.[0].x ?? 0) - expectedFirst.x) < 1e-9,
+    );
+    assert.ok(
+      Math.abs((inferno?.flames?.[0].y ?? 0) - expectedFirst.y) < 1e-9,
+    );
+    const second = inferno?.flames?.[1];
+    assert.ok(second && Math.abs(second.x - (200 - -3230) / 5 / 1024) < 1e-9);
+  });
+
+  it('uses reported inferno positions when they agree with the flame ids', () => {
+    const { state } = normalizeGsi(
+      packet({
+        mapName: 'de_mirage',
+        players: [player('a0', 'alpha', 'CT', { position: '0, 0, 0' })],
+        grenades: {
+          inferno: {
+            type: 'inferno',
+            owner: 'a0',
+            position: '100, 50, 0',
+            velocity: '0, 0, 0',
+            flames: {
+              flame_100_50_0: '104, 52, 0',
+            },
+          },
+        },
+      }),
+      null,
+    );
+    const flame = state.grenades.find((g) => g.id === 'inferno')?.flames?.[0];
+    assert.ok(flame);
+    assert.ok(Math.abs(flame.x - (104 + 3230) / 5 / 1024) < 1e-9);
+    assert.ok(Math.abs(flame.y - (1713 - 52) / 5 / 1024) < 1e-9);
   });
 });

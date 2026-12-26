@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { isAllowedLocalRequest, isLoopbackBind } from '../src/guard';
+import {
+  isAllowedLocalRequest,
+  isAuthorizedGsiToken,
+  isLoopbackBind,
+} from '../src/guard';
 
 describe('local request guard', () => {
   it('detects loopback bind hosts', () => {
@@ -32,5 +36,20 @@ describe('local request guard', () => {
     );
     assert.equal(isAllowedLocalRequest('127.0.0.1:31982', 'null'), false);
     assert.equal(isAllowedLocalRequest('[::1', undefined), false);
+  });
+});
+
+describe('optional GSI token guard', () => {
+  it('accepts any token when no GSI_TOKEN is configured', () => {
+    assert.equal(isAuthorizedGsiToken(undefined, undefined), true);
+    assert.equal(isAuthorizedGsiToken('anything', ''), true);
+  });
+
+  it('requires an exact match once GSI_TOKEN is configured', () => {
+    assert.equal(isAuthorizedGsiToken('secret', 'secret'), true);
+    assert.equal(isAuthorizedGsiToken('Secret', 'secret'), false);
+    assert.equal(isAuthorizedGsiToken('secre', 'secret'), false);
+    assert.equal(isAuthorizedGsiToken(undefined, 'secret'), false);
+    assert.equal(isAuthorizedGsiToken(123, 'secret'), false);
   });
 });

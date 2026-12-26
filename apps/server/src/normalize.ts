@@ -26,6 +26,7 @@ import {
   inferBombSite,
   radarAngle,
   radarPoint,
+  type Vec3,
 } from './maps';
 
 type AnyRecord = Record<string, any>;
@@ -223,10 +224,25 @@ function readGrenades(weapons: Weapon[]): Grenades {
  * Players and teams
  * ------------------------------------------------------------------ */
 
+function hasBombWeapon(raw: AnyRecord | undefined): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  for (const value of Object.values(raw)) {
+    if (!value || typeof value !== 'object') continue;
+    const entry = value as AnyRecord;
+    const type = str(entry.type).toLowerCase();
+    const rawName = str(entry.name).toLowerCase();
+    if (type === 'c4' || rawName === 'weapon_c4' || rawName.includes('c4')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function readPlayer(
   steamId: string,
   raw: AnyRecord,
   fallbackTeam: Side,
+  fallbackObserverSlot = 0,
 ): PlayerState {
   const state = (raw.state ?? {}) as AnyRecord;
   const matchStats = (raw.match_stats ?? {}) as AnyRecord;
@@ -234,12 +250,14 @@ function readPlayer(
   const weapons = readWeapons(raw.weapons as AnyRecord | undefined);
   const team: Side =
     raw.team === 'T' ? 'T' : raw.team === 'CT' ? 'CT' : fallbackTeam;
+  const rawSlot = optionalNum(raw.observer_slot);
+  const clan = str(raw.clan).trim();
 
   return {
     steamId,
     name: str(raw.name, steamId),
     team,
-    observerSlot: num(raw.observer_slot, 0),
+    observerSlot: rawSlot !== undefined ? rawSlot : fallbackObserverSlot,
     alive: health > 0,
     health,
     armor: num(state.armor, 0),
@@ -257,6 +275,13 @@ function readPlayer(
     grenades: readGrenades(weapons),
     worldPosition: parsePosition(raw.position),
     flashed: num(state.flashed, 0),
+    ...(clan ? { clan } : {}),
+    burning: num(state.burning, 0) > 0,
+    smoked: num(state.smoked, 0) > 0,
+    roundHeadshots: num(state.round_killhs, 0),
+    mvps: num(matchStats.mvps, 0),
+    score: num(matchStats.score, 0),
+    hasBomb: hasBombWeapon(raw.weapons as AnyRecord | undefined),
   };
 }
 
@@ -315,6 +340,7 @@ function makeTeam(
   previousTeam: TeamState | undefined,
   seriesScore: number | undefined,
   lossBonus: number,
+  timeoutsRemaining: number | undefined,
 ): TeamState {
   const sorted = [...players].sort(
     (a, b) => a.observerSlot - b.observerSlot,
@@ -338,7 +364,23 @@ function makeTeam(
     ),
     lossBonus,
     alive: sorted.filter((player) => player.alive).length,
+    ...(timeoutsRemaining !== undefined ? { timeoutsRemaining } : {}),
   };
+}
+
+function timeoutsForSide(
+  rawMap: AnyRecord,
+  side: Side,
+  previous: HudState | null,
+): number | undefined {
+  const rawTeam = side === 'CT' ? rawMap.team_ct : rawMap.team_t;
+  const fromPacket = optionalNum(rawTeam?.timeouts_remaining);
+  if (fromPacket !== undefined) return fromPacket;
+
+  if (!previous) return undefined;
+  const sideTeam =
+    previous.teams.a.side === side ? previous.teams.a : previous.teams.b;
+  return sideTeam.timeoutsRemaining;
 }
 
 /* ------------------------------------------------------------------ *
@@ -362,6 +404,8 @@ function normalizePhase(value: string): Phase {
     case 'timeout_ct':
     case 'timeout_t':
       return 'paused';
+    case 'warmup':
+      return 'warmup';
     default:
       return 'unknown';
   }
@@ -400,6 +444,58 @@ const WORLD_GRENADE_TYPES: Record<
   decoy: 'decoy',
 };
 
+function vectorDistance(a: Vec3, b: Vec3): number {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+/**
+ * CS2 sometimes reports inferno flame positions wildly off target. The flame
+ * entity id embeds a lower-precision position (same workaround as
+ * drweissbrot/cs-hud, ISC), so fall back to it when the reported positions
+ * disagree with the id by more than 512 units.
+ */
+function flamePositionFromId(id: string): Vec3 | undefined {
+  const parts = id
+    .replace(/^flame_/i, '')
+    .replace(/p/gi, '')
+    .replace(/n/gi, '-')
+    .split('_')
+    .map((part) => Number(part));
+  if (parts.length < 3) return undefined;
+  const [x, y, z] = parts;
+  if (![x, y, z].every((value) => Number.isFinite(value))) return undefined;
+  return { x, y, z };
+}
+
+function readInfernoFlames(
+  rawFlames: Record<string, unknown>,
+  calibration: NonNullable<ReturnType<typeof calibrationFor>>,
+): Array<{ x: number; y: number }> {
+  const entries = Object.entries(rawFlames).slice(0, 80);
+  if (entries.length === 0) return [];
+
+  const reported = entries.map(([flameId, value]) => ({
+    flameId,
+    position: parsePosition(value),
+  }));
+  const firstReported = reported.find((entry) => entry.position)?.position;
+  const firstRough = flamePositionFromId(entries[0][0]);
+  const useIds = Boolean(
+    firstRough &&
+      firstReported &&
+      vectorDistance(firstRough, firstReported) > 512,
+  );
+
+  const flames: Array<{ x: number; y: number }> = [];
+  for (const entry of reported) {
+    const position =
+      (useIds ? flamePositionFromId(entry.flameId) : undefined) ??
+      entry.position;
+    if (position) flames.push(radarPoint(calibration, position));
+  }
+  return flames;
+}
+
 /**
  * GSI `grenades` (enabled with `allgrenades`) lists world grenade entities:
  * smoke, inferno (with flame positions), firebombs and in-flight utility.
@@ -429,19 +525,21 @@ function readWorldGrenades(
 
     const point = radarPoint(calibration, position);
     const side = sideBySteam.get(str(entity.owner));
+    const lifetime = optionalNum(entity.lifetime);
+    const effectTime = optionalNum(entity.effecttime);
+    const timing = {
+      ...(lifetime !== undefined ? { lifetime } : {}),
+      ...(effectTime !== undefined ? { effectTime } : {}),
+    };
 
     if (type === 'inferno') {
-      const flames: Array<{ x: number; y: number }> = [];
-      for (const value of Object.values(
+      const flames = readInfernoFlames(
         (entity.flames ?? {}) as Record<string, unknown>,
-      )) {
-        const flame = parsePosition(value);
-        if (flame) flames.push(radarPoint(calibration, flame));
-        if (flames.length >= 80) break;
-      }
-      grenades.push({ id, type, side, ...point, flames });
+        calibration,
+      );
+      grenades.push({ id, type, side, ...point, flames, ...timing });
     } else {
-      grenades.push({ id, type, side, ...point, inFlight });
+      grenades.push({ id, type, side, ...point, inFlight, ...timing });
     }
   }
 
@@ -468,6 +566,7 @@ export function normalizeGsi(
   const rawBomb = (raw.bomb ?? {}) as AnyRecord;
   const rawPhase = (raw.phase_countdowns ?? {}) as AnyRecord;
   const rawAll = (raw.allplayers ?? {}) as Record<string, AnyRecord>;
+  const now = Date.now();
 
   const rawPlayers: Record<string, AnyRecord> =
     Object.keys(rawAll).length > 0
@@ -512,8 +611,24 @@ export function normalizeGsi(
       side === aSide ? 'a' : side === bSide ? 'b' : side === 'CT' ? 'a' : 'b';
   }
 
+  // CS2 can omit observer_slot for a packet (e.g. while a player dies or
+  // disconnects); keep the last known slot so strips don't reshuffle.
+  const previousSlots = new Map<string, number>();
+  if (previous) {
+    for (const team of [previous.teams.a, previous.teams.b]) {
+      for (const player of team.players) {
+        previousSlots.set(player.steamId, player.observerSlot);
+      }
+    }
+  }
+
   const players = Object.entries(rawPlayers).map(([steamId, rawP]) => {
-    const player = readPlayer(steamId, rawP, 'CT');
+    const player = readPlayer(
+      steamId,
+      rawP,
+      'CT',
+      previousSlots.get(steamId) ?? 0,
+    );
     if (calibration && player.worldPosition) {
       const heading = headingFromForward(rawP.forward);
       player.radar = {
@@ -548,6 +663,7 @@ export function normalizeGsi(
     previous?.teams.a,
     seriesWinsForSide(rawMap, aSide),
     lossBonusForSide(rawMap, aSide),
+    timeoutsForSide(rawMap, aSide, previous),
   );
   const teamB = makeTeam(
     'b',
@@ -558,6 +674,7 @@ export function normalizeGsi(
     previous?.teams.b,
     seriesWinsForSide(rawMap, bSide),
     lossBonusForSide(rawMap, bSide),
+    timeoutsForSide(rawMap, bSide, previous),
   );
 
   const focusFromPacket = str(rawPlayer.steamid);
@@ -580,20 +697,68 @@ export function normalizeGsi(
     focusSteamId = fallback?.steamId;
   }
 
-  const round = num(
-    rawMap.round,
-    num(rawRound.round, previous?.round ?? 0),
-  );
+  /*
+   * CS2 `map.round` is the number of completed rounds: the displayed round is
+   * `map.round + 1` while a round is live/freezetime, and `map.round` once the
+   * round is over or the map is in gameover (the counter already advanced).
+   */
+  const rawMapRound = optionalNum(rawMap.round);
   const maxRounds = Math.max(
     1,
     num(rawMap.num_rounds, previous?.maxRounds ?? 24),
   );
-  const phase = normalizePhase(
-    str(rawPhase.phase, str(rawRound.phase, 'unknown')),
+  const phaseSource = str(
+    rawPhase.phase,
+    str(rawRound.phase, str(rawMap.phase, '')),
   );
+  const phase = normalizePhase(phaseSource);
+  const mapPhase = str(rawMap.phase) || previous?.mapPhase;
+  const timeoutSide: Side | undefined =
+    rawPhase.phase === 'timeout_ct'
+      ? 'CT'
+      : rawPhase.phase === 'timeout_t'
+        ? 'T'
+        : undefined;
+  const roundLocked =
+    phaseSource.toLowerCase() === 'over' ||
+    phase === 'gameover' ||
+    mapPhase === 'gameover';
+  const round =
+    rawMapRound !== undefined
+      ? Math.max(0, Math.floor(rawMapRound)) + (roundLocked ? 0 : 1)
+      : num(rawRound.round, previous?.round ?? 0);
   const phaseEndsIn = Math.max(0, num(rawPhase.phase_ends_in, 0));
 
-  const bombStatus = normalizeBomb(str(rawBomb.state, 'unknown'));
+  /*
+   * GSI bomb states include `defusing` and `planting` in addition to the base
+   * states. Defusing maps onto the planted bomb (timer + radar keep showing)
+   * with a flag; planting maps onto carried with a flag.
+   */
+  const rawBombState = str(rawBomb.state, 'unknown').toLowerCase();
+  const bombDefusing = rawBombState === 'defusing';
+  const bombPlanting = rawBombState === 'planting';
+  const bombStatus = normalizeBomb(
+    bombDefusing ? 'planted' : bombPlanting ? 'carried' : rawBombState,
+  );
+
+  // GSI briefly omits bomb.countdown around a defuse being cut off or the
+  // explosion; estimate the remaining time from the previous snapshot.
+  const rawBombCountdown = optionalNum(rawBomb.countdown);
+  let bombCountdown: number;
+  if (rawBombCountdown !== undefined) {
+    bombCountdown = Math.max(0, rawBombCountdown);
+  } else if (
+    bombStatus === 'planted' &&
+    previous &&
+    previous.bomb.state === 'planted' &&
+    previous.bomb.countdown > 0
+  ) {
+    const elapsed = Math.max(0, (now - previous.updatedAt) / 1000);
+    bombCountdown = Math.max(0, previous.bomb.countdown - elapsed);
+  } else {
+    bombCountdown = 0;
+  }
+
   const bombCarrier = players.find(
     (player) => player.steamId === str(rawBomb.player),
   );
@@ -602,7 +767,9 @@ export function normalizeGsi(
 
   const bomb: BombState = {
     state: bombStatus,
-    countdown: Math.max(0, num(rawBomb.countdown, 0)),
+    countdown: bombCountdown,
+    ...(bombDefusing ? { defusing: true } : {}),
+    ...(bombPlanting ? { planting: true } : {}),
     ...(calibration && bombWorld
       ? {
           radar: radarPoint(calibration, bombWorld),
@@ -649,11 +816,13 @@ export function normalizeGsi(
     assignment,
     state: {
       source: 'gsi',
-      updatedAt: Date.now(),
+      updatedAt: now,
       round,
       maxRounds,
       phase,
       phaseEndsIn,
+      ...(mapPhase ? { mapPhase } : {}),
+      ...(timeoutSide ? { timeoutSide } : {}),
       focusSteamId,
       teams: { a: teamA, b: teamB },
       match: {
@@ -663,6 +832,9 @@ export function normalizeGsi(
         mapNumber,
         leftTeamId: previousMatch?.leftTeamId ?? 'a',
         veto,
+        event: previousMatch?.event,
+        stage: previousMatch?.stage,
+        sponsor: previousMatch?.sponsor,
       },
       bomb,
       roundHistory: previous?.roundHistory ?? [],

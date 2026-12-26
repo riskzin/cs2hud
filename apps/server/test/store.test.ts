@@ -38,7 +38,7 @@ describe('GameStore lifecycle', () => {
 
     const state = store.getState();
     assert.equal(state?.match.mapDisplayName, 'Mirage');
-    assert.equal(state?.round, 17);
+    assert.equal(state?.round, 18, 'raw map.round 17 live displays as round 18');
     assert.equal(state?.teams.a.name, 'AURORA');
     assert.equal(state?.bomb.state, 'planted');
   });
@@ -51,7 +51,7 @@ describe('GameStore lifecycle', () => {
     store.setGsi(loadFixture());
     store.setGsi({ ...loadFixture(), map: { ...loadFixture().map, round: 18 } });
 
-    assert.deepEqual(seen, [17, 18]);
+    assert.deepEqual(seen, [18, 19]);
   });
 
   it('keeps the last GSI state after packets stop', () => {
@@ -99,6 +99,70 @@ describe('GameStore lifecycle', () => {
 
     store.setGsi(packet(3, 40));
     assert.equal(store.getState()?.teams.a.players[0].adr, 70);
+  });
+
+  it('keeps ADR when GSI zeroes round damage on death', () => {
+    const store = new GameStore({ mock: false });
+    const packet = (
+      round: number,
+      damage: number,
+      health = 100,
+    ): GsiPayload => ({
+      map: {
+        name: 'de_mirage',
+        round,
+        team_ct: { name: 'AURORA', score: 0 },
+        team_t: { name: 'VANTA', score: 0 },
+      },
+      allplayers: {
+        p1: {
+          name: 'p1',
+          team: 'CT',
+          state: { health, round_totaldmg: damage },
+        },
+      },
+    });
+
+    store.setGsi(packet(0, 100)); // round 1 live
+    store.setGsi(packet(0, 0, 0)); // death zeroes GSI's round_totaldmg
+    store.setGsi(packet(1, 40)); // round 2 live
+    assert.equal(store.getState()?.teams.a.players[0].adr, 100);
+
+    store.setGsi(packet(2, 40)); // round 3 live
+    assert.equal(store.getState()?.teams.a.players[0].adr, 70);
+  });
+
+  it('records round history from GSI round_wins', () => {
+    const store = new GameStore({ mock: false });
+    const packet = (
+      round: number,
+      scoreA: number,
+      scoreB: number,
+    ): GsiPayload => ({
+      map: {
+        name: 'de_mirage',
+        round,
+        team_ct: { name: 'AURORA', score: scoreA },
+        team_t: { name: 'VANTA', score: scoreB },
+      },
+      round: { phase: round === 0 ? 'live' : 'over' },
+      phase_countdowns: { phase: round === 0 ? 'live' : 'over', phase_ends_in: '0' },
+      allplayers: {
+        p1: { name: 'p1', team: 'CT' },
+      },
+    });
+
+    store.setGsi(packet(0, 0, 0));
+    const ended = packet(1, 1, 0);
+    ended.map = { ...ended.map, round_wins: { '1': 'ct_win_defuse' } };
+    store.setGsi(ended);
+
+    const history = store.getState()?.roundHistory ?? [];
+    assert.equal(history.length, 1);
+    assert.equal(history[0].round, 1);
+    assert.equal(history[0].winner, 'a');
+    assert.equal(history[0].method, 'defuse');
+    assert.equal(history[0].reason, 'ct_win_defuse');
   });
 
   it('keeps sticky identity across halftime through the store', () => {
