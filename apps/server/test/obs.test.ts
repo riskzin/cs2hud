@@ -426,6 +426,9 @@ describe('ObsClient against a fake obs-websocket v5 server', () => {
       await waitFor(
         () => client.status().connected && fake.identifies.length >= 2,
       );
+      // Hydration is asynchronous after the Identify exchange; wait for it
+      // before asserting the re-fetched scene list.
+      await waitFor(() => client.status().scenes.length === 4);
       assert.ok(fake.identifies.length >= 2);
       const status = client.status();
       assert.equal(status.connected, true);
