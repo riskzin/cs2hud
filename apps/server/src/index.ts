@@ -24,10 +24,8 @@ import {
   installGsiConfig,
 } from './gsi-install';
 import {
-  isAllowedLocalRequest,
-  isAuthorizedControlToken,
+  evaluateRequest,
   isAuthorizedGsiToken,
-  isLoopbackAddress,
   isLoopbackBind,
 } from './guard';
 import {
@@ -45,6 +43,15 @@ const MOCK = process.env.MOCK !== '0';
 const GSI_TOKEN = process.env.GSI_TOKEN;
 const GSI_URI = process.env.GSI_URI ?? `http://127.0.0.1:${PORT}/gsi`;
 const CONTROL_TOKEN = process.env.CONTROL_TOKEN;
+const ALLOWED_HOSTS = (process.env.ALLOWED_HOSTS ?? '')
+  .split(',')
+  .map((entry) => entry.trim())
+  .filter(Boolean);
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '')
+  .split(',')
+  .map((entry) => entry.trim())
+  .filter(Boolean);
+if (HOST !== '0.0.0.0' && HOST !== '::') ALLOWED_HOSTS.push(HOST);
 
 const dataDir = fileURLToPath(new URL('../data', import.meta.url));
 const stateFile = process.env.STATE_FILE ?? path.join(dataDir, 'state.json');
@@ -76,47 +83,71 @@ const cs2Console = consoleConfig
 const app = express();
 
 app.disable('x-powered-by');
+app.set('env', 'production');
 
-/*
- * Local-only default: reject requests whose Host/Origin is not loopback so a
- * malicious web page cannot reach the control plane via DNS rebinding. LAN
- * mode (HOST=0.0.0.0) deliberately skips this check.
- */
-const loopbackOnly = isLoopbackBind(HOST);
-app.use((req, res, next) => {
-  if (
-    loopbackOnly &&
-    !isAllowedLocalRequest(req.headers.host, req.headers.origin)
-  ) {
-    res.status(403).json({ ok: false, error: 'Loopback host required' });
-    return;
-  }
+/* Security headers for every response (API, overlays, control room). */
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https: http:",
+  "font-src 'self' data:",
+  "connect-src 'self' ws: wss:",
+  "media-src 'self' blob: https: http:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+app.use((_req, res, next) => {
+  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader(
+    'Permissions-Policy',
+    'camera=(), microphone=(), geolocation=()',
+  );
   next();
 });
 
+const loopbackOnly = isLoopbackBind(HOST);
+
+function presentedControlToken(req: express.Request): string | undefined {
+  const header = req.headers['x-control-token'];
+  if (Array.isArray(header)) return header[0];
+  if (typeof header === 'string') return header;
+  const query = req.query.token;
+  return typeof query === 'string' ? query : undefined;
+}
+
 /*
- * Optional LAN control token. Loopback clients are trusted implicitly; any
- * other machine on the network must present CONTROL_TOKEN (x-control-token
- * header or ?token= query) for mutating control-plane requests. Read-only
- * routes stay open so remote OBS browser sources can render the overlay.
+ * Unified request guard for every HTTP request: Host allowlist (blocks DNS
+ * rebinding in every mode), framing/cross-site rejection, Origin checks and
+ * CONTROL_TOKEN for non-loopback writes. WebSocket upgrades use the same
+ * evaluator below.
  */
 app.use((req, res, next) => {
-  if (!CONTROL_TOKEN) return next();
-  if (req.path === '/gsi') return next();
-  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
-    return next();
-  }
-  if (isLoopbackAddress(req.socket.remoteAddress)) return next();
-
-  const header = req.headers['x-control-token'];
-  const query = req.query.token;
-  const presented = Array.isArray(header)
-    ? header[0]
-    : (header ?? (typeof query === 'string' ? query : undefined));
-  if (!isAuthorizedControlToken(presented, CONTROL_TOKEN)) {
-    res.status(401).json({
+  const decision = evaluateRequest({
+    method: req.method,
+    hostHeader: req.headers.host,
+    originHeader: req.headers.origin,
+    secFetchSite: req.headers['sec-fetch-site'],
+    secFetchDest: req.headers['sec-fetch-dest'],
+    remoteAddress: req.socket.remoteAddress,
+    loopbackOnly,
+    allowedHosts: ALLOWED_HOSTS,
+    allowedOrigins: ALLOWED_ORIGINS,
+    ...(CONTROL_TOKEN ? { controlToken: CONTROL_TOKEN } : {}),
+    presentedToken: presentedControlToken(req),
+    path: req.path,
+  });
+  if (!decision.ok) {
+    res.status(decision.status ?? 403).json({
       ok: false,
-      error: 'Control token required (x-control-token header or ?token=)',
+      error: decision.error ?? 'Forbidden',
     });
     return;
   }
@@ -136,11 +167,18 @@ function snapshot() {
   };
 }
 
+const MAX_BUFFERED_BYTES = 512 * 1024;
+
 function broadcast(): void {
   if (!wss) return;
   const payload = JSON.stringify(snapshot());
   for (const client of wss.clients) {
-    if (client.readyState === WebSocket.OPEN) client.send(payload);
+    if (
+      client.readyState === WebSocket.OPEN &&
+      client.bufferedAmount < MAX_BUFFERED_BYTES
+    ) {
+      client.send(payload);
+    }
   }
 }
 
@@ -149,7 +187,10 @@ function broadcastRefresh(): number {
   const payload = JSON.stringify({ type: 'refresh' });
   let sent = 0;
   for (const client of wss.clients) {
-    if (client.readyState === WebSocket.OPEN) {
+    if (
+      client.readyState === WebSocket.OPEN &&
+      client.bufferedAmount < MAX_BUFFERED_BYTES
+    ) {
       client.send(payload);
       sent += 1;
     }
@@ -263,6 +304,10 @@ async function evaluateAutoScene(current: HudState): Promise<void> {
 }
 
 app.post('/gsi', (req, res) => {
+  if (!req.is('application/json')) {
+    res.status(415).json({ ok: false, error: 'Expected application/json' });
+    return;
+  }
   const parsed = gsiPayloadSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: 'Invalid GSI payload' });
@@ -753,6 +798,12 @@ app.all('/api/*', (_req, res) => {
 
 const publicDir = fileURLToPath(new URL('../public', import.meta.url));
 
+/* User-provided assets are never allowed to run as documents/scripts. */
+app.use('/assets', (_req, res, next) => {
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  next();
+});
 app.use('/assets', express.static(assetsDir, { index: false }));
 app.use(express.static(publicDir));
 
@@ -779,16 +830,127 @@ app.get('*', (req, res) => {
   });
 });
 
+/* JSON error handler: never leak stack traces or filesystem paths. */
+app.use(
+  (
+    error: unknown,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction,
+  ) => {
+    if (res.headersSent) {
+      _next(error);
+      return;
+    }
+    const err = error as {
+      status?: number;
+      statusCode?: number;
+      type?: string;
+      message?: string;
+    };
+    const rawStatus =
+      typeof err?.status === 'number' ? err.status : err?.statusCode;
+    const status =
+      rawStatus && rawStatus >= 400 && rawStatus < 500 ? rawStatus : 500;
+    const message =
+      status === 413 || err?.type === 'entity.too.large'
+        ? 'Request body too large'
+        : status === 400
+          ? 'Invalid JSON body'
+          : status === 415
+            ? 'Unsupported content type'
+            : 'Internal server error';
+    if (status >= 500) {
+      console.error('[chudhud] request failed:', err?.message ?? err);
+    }
+    res.status(status).json({ ok: false, error: message });
+  },
+);
+
 /* ------------------------------------------------------------------ *
  * HTTP + WebSocket
+ *
+ * Upgrades bypass Express middleware, so the /ws upgrade is guarded
+ * explicitly with the same evaluator as HTTP requests. Frames are capped at
+ * 16 KiB (the hub is read-only) and a ping/pong heartbeat drops dead peers.
  * ------------------------------------------------------------------ */
 
 const server = http.createServer(app);
-wss = new WebSocketServer({ server, path: '/ws' });
+const MAX_WS_CLIENTS = 64;
+wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
+const aliveClients = new WeakSet<WebSocket>();
+
+server.on('upgrade', (req, socket, head) => {
+  const reject = (status: number, reason: string) => {
+    socket.write(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\n\r\n`);
+    socket.destroy();
+  };
+
+  let pathname: string;
+  try {
+    pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+  } catch {
+    reject(400, 'Bad Request');
+    return;
+  }
+  if (pathname !== '/ws') {
+    reject(404, 'Not Found');
+    return;
+  }
+
+  const decision = evaluateRequest({
+    method: 'GET',
+    hostHeader: req.headers.host,
+    originHeader: req.headers.origin,
+    secFetchSite: req.headers['sec-fetch-site'],
+    secFetchDest: req.headers['sec-fetch-dest'],
+    remoteAddress: req.socket.remoteAddress,
+    loopbackOnly,
+    allowedHosts: ALLOWED_HOSTS,
+    allowedOrigins: ALLOWED_ORIGINS,
+  });
+  if (!decision.ok) {
+    const status = decision.status ?? 403;
+    reject(status, status === 401 ? 'Unauthorized' : 'Forbidden');
+    return;
+  }
+
+  if ((wss?.clients.size ?? 0) >= MAX_WS_CLIENTS) {
+    reject(503, 'Service Unavailable');
+    return;
+  }
+
+  wss!.handleUpgrade(req, socket, head, (ws) => {
+    wss!.emit('connection', ws, req);
+  });
+});
 
 wss.on('connection', (socket) => {
+  aliveClients.add(socket);
+  socket.on('pong', () => aliveClients.add(socket));
+  socket.on('error', () => socket.terminate());
+  socket.on('message', () => {
+    // Read-only hub: ignore any client frames.
+  });
   socket.send(JSON.stringify(snapshot()));
 });
+
+const heartbeatTimer = setInterval(() => {
+  if (!wss) return;
+  for (const client of wss.clients) {
+    if (!aliveClients.has(client)) {
+      client.terminate();
+      continue;
+    }
+    aliveClients.delete(client);
+    try {
+      client.ping();
+    } catch {
+      client.terminate();
+    }
+  }
+}, 30_000);
+heartbeatTimer.unref?.();
 
 store.on('state', broadcast);
 store.on('state', (state: HudState) => {
@@ -875,6 +1037,7 @@ server.listen(PORT, HOST, () => {
 
 function shutdown(): void {
   console.log('\n[chudhud] shutting down');
+  clearInterval(heartbeatTimer);
   obs?.stop();
   store.flush();
   for (const client of wss?.clients ?? []) client.terminate();

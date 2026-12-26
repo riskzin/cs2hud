@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { HudState } from '@chudhud/shared';
 import type { AdrSnapshot } from './adr';
-import type { MatchOverrides } from './match';
+import { matchOverridesSchema, type MatchOverrides } from './match';
 import type { TeamAssignment } from './normalize';
 
 export const STATE_VERSION = 3;
@@ -62,19 +62,31 @@ export class JsonStateRepository implements StateRepository {
     if (!isRecord(parsed) || parsed.version !== STATE_VERSION) return null;
     if (parsed.state !== null && !isHudState(parsed.state)) return null;
 
+    const assignment: TeamAssignment = {};
+    if (isRecord(parsed.assignment)) {
+      for (const [steamId, team] of Object.entries(parsed.assignment)) {
+        if ((team === 'a' || team === 'b') && Object.keys(assignment).length < 64) {
+          assignment[steamId] = team;
+        }
+      }
+    }
+
     const saved: PersistedState = {
       version: STATE_VERSION,
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
       state: (parsed.state as HudState | null) ?? null,
-      assignment: isRecord(parsed.assignment)
-        ? (parsed.assignment as TeamAssignment)
-        : {},
-      adr: isRecord(parsed.adr) ? (parsed.adr as unknown as AdrSnapshot) : null,
+      assignment,
+      adr:
+        isRecord(parsed.adr) &&
+        typeof parsed.adr.round === 'number' &&
+        typeof parsed.adr.mapName === 'string' &&
+        isRecord(parsed.adr.entries)
+          ? (parsed.adr as unknown as AdrSnapshot)
+          : null,
     };
     if (parsed.match !== undefined) {
-      saved.match = isRecord(parsed.match)
-        ? (parsed.match as MatchOverrides)
-        : {};
+      const parsedMatch = matchOverridesSchema.safeParse(parsed.match);
+      saved.match = parsedMatch.success ? parsedMatch.data : {};
     }
     return saved;
   }

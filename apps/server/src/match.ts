@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { HudState } from '@chudhud/shared';
+import { isSafeAssetUrl } from './assets';
 
 /*
  * Control-plane overrides.
@@ -10,6 +11,15 @@ import type { HudState } from '@chudhud/shared';
  * by SteamID for roster details.
  */
 
+const assetUrlSchema = z
+  .string()
+  .min(1)
+  .max(512)
+  .refine((value) => isSafeAssetUrl(value), {
+    message:
+      'expected an http(s) URL, data:image base64 URI or safe local asset path',
+  });
+
 export const teamOverrideSchema = z
   .object({
     name: z.string().min(1).max(40).optional(),
@@ -18,7 +28,7 @@ export const teamOverrideSchema = z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, 'expected #rrggbb')
       .optional(),
-    logo: z.string().min(1).optional(),
+    logo: assetUrlSchema.optional(),
     seriesScore: z.number().int().min(0).max(9).optional(),
   })
   .strict();
@@ -27,11 +37,17 @@ export const playerOverrideSchema = z
   .object({
     realName: z.string().min(1).max(64).optional(),
     country: z.string().length(2).optional(),
-    photo: z.string().min(1).optional(),
-    cam: z.string().min(1).optional(),
+    photo: assetUrlSchema.optional(),
+    cam: assetUrlSchema.optional(),
     role: z.enum(['player', 'coach', 'observer']).optional(),
   })
   .strict();
+
+const playerOverridesSchema = z
+  .record(z.string(), playerOverrideSchema)
+  .refine((players) => Object.keys(players).length <= 64, {
+    message: 'too many player overrides (max 64)',
+  });
 
 export const vetoStepSchema = z
   .object({
@@ -57,7 +73,7 @@ export const matchOverridesSchema = z
       })
       .strict()
       .optional(),
-    players: z.record(z.string(), playerOverrideSchema).optional(),
+    players: playerOverridesSchema.optional(),
   })
   .strict();
 

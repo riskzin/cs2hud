@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  evaluateRequest,
   isAllowedLocalRequest,
   isAuthorizedControlToken,
   isAuthorizedGsiToken,
+  isIpLiteralHostname,
   isLoopbackAddress,
   isLoopbackBind,
 } from '../src/guard';
@@ -76,5 +78,158 @@ describe('loopback remote addresses', () => {
     assert.equal(isLoopbackAddress('10.0.0.2'), false);
     assert.equal(isLoopbackAddress(undefined), false);
     assert.equal(isLoopbackAddress(''), false);
+  });
+
+  it('recognizes IP literals but not hostnames', () => {
+    assert.equal(isIpLiteralHostname('127.0.0.1'), true);
+    assert.equal(isIpLiteralHostname('192.168.1.50'), true);
+    assert.equal(isIpLiteralHostname('[::1]'), true);
+    assert.equal(isIpLiteralHostname('::ffff:192.168.1.50'), true);
+    assert.equal(isIpLiteralHostname('evilexample'), false);
+    assert.equal(isIpLiteralHostname('evil.example'), false);
+    assert.equal(isIpLiteralHostname('999.1.1.1'), false);
+  });
+});
+
+describe('evaluateRequest unified guard', () => {
+  const local = {
+    method: 'GET',
+    hostHeader: '127.0.0.1:31982',
+    loopbackOnly: true,
+  };
+
+  it('accepts loopback requests and rejects forged or missing hosts', () => {
+    assert.equal(evaluateRequest(local).ok, true);
+    assert.equal(
+      evaluateRequest({ ...local, hostHeader: 'localhost:5173' }).ok,
+      true,
+    );
+    assert.equal(
+      evaluateRequest({ ...local, hostHeader: 'evil.example:31982' }).ok,
+      false,
+    );
+    assert.equal(evaluateRequest({ ...local, hostHeader: undefined }).ok, false);
+  });
+
+  it('allows IP literals in LAN mode but not unlisted hostnames', () => {
+    const lan = {
+      method: 'GET',
+      hostHeader: '192.168.1.50:31982',
+      loopbackOnly: false,
+    };
+    assert.equal(evaluateRequest(lan).ok, true);
+    assert.equal(
+      evaluateRequest({ ...lan, hostHeader: 'evil.example:31982' }).ok,
+      false,
+    );
+    assert.equal(
+      evaluateRequest({ ...lan, hostHeader: 'hud.lan:31982' }).ok,
+      false,
+    );
+    assert.equal(
+      evaluateRequest({
+        ...lan,
+        hostHeader: 'hud.lan:31982',
+        allowedHosts: ['hud.lan'],
+      }).ok,
+      true,
+    );
+    assert.equal(
+      evaluateRequest({ ...lan, hostHeader: '127.0.0.1:31982' }).ok,
+      true,
+    );
+  });
+
+  it('rejects framing and cross-site requests', () => {
+    for (const secFetchDest of ['iframe', 'embed', 'frame', 'object']) {
+      assert.equal(
+        evaluateRequest({ ...local, secFetchDest }).ok,
+        false,
+        secFetchDest,
+      );
+    }
+    assert.equal(
+      evaluateRequest({ ...local, secFetchDest: 'image' }).ok,
+      true,
+    );
+    assert.equal(
+      evaluateRequest({ ...local, secFetchSite: 'cross-site' }).ok,
+      false,
+    );
+    assert.equal(
+      evaluateRequest({ ...local, secFetchSite: 'same-origin' }).ok,
+      true,
+    );
+  });
+
+  it('checks Origin against the request host and allowlists', () => {
+    assert.equal(
+      evaluateRequest({ ...local, originHeader: 'http://127.0.0.1:5173' }).ok,
+      true,
+    );
+    assert.equal(
+      evaluateRequest({
+        ...local,
+        hostHeader: 'localhost:31982',
+        originHeader: 'http://localhost:5173',
+      }).ok,
+      true,
+    );
+    assert.equal(
+      evaluateRequest({ ...local, originHeader: 'http://evil.example' }).ok,
+      false,
+    );
+    assert.equal(
+      evaluateRequest({ ...local, originHeader: 'null' }).ok,
+      false,
+    );
+    const lan = {
+      method: 'GET',
+      hostHeader: '192.168.1.50:31982',
+      loopbackOnly: false,
+    };
+    assert.equal(
+      evaluateRequest({ ...lan, originHeader: 'http://192.168.1.9:8080' }).ok,
+      false,
+    );
+    assert.equal(
+      evaluateRequest({
+        ...lan,
+        originHeader: 'http://192.168.1.9:8080',
+        allowedOrigins: ['192.168.1.9'],
+      }).ok,
+      true,
+    );
+  });
+
+  it('requires CONTROL_TOKEN for non-loopback unsafe requests', () => {
+    const request = {
+      method: 'POST',
+      hostHeader: '192.168.1.50:31982',
+      loopbackOnly: false,
+      remoteAddress: '192.168.1.9',
+      controlToken: 'secret',
+      path: '/api/refresh',
+    };
+    assert.equal(evaluateRequest(request).ok, false);
+    assert.equal(evaluateRequest(request).status, 401);
+    assert.equal(
+      evaluateRequest({ ...request, presentedToken: 'secret' }).ok,
+      true,
+    );
+    assert.equal(
+      evaluateRequest({ ...request, presentedToken: 'wrong' }).ok,
+      false,
+    );
+    // Loopback remotes, safe methods and /gsi are exempt.
+    assert.equal(
+      evaluateRequest({ ...request, remoteAddress: '127.0.0.1' }).ok,
+      true,
+    );
+    assert.equal(
+      evaluateRequest({ ...request, method: 'GET', path: '/api/state' }).ok,
+      true,
+    );
+    assert.equal(evaluateRequest({ ...request, path: '/gsi' }).ok, true);
   });
 });

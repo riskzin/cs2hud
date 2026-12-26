@@ -148,11 +148,43 @@ describe('GSI envelope schema', () => {
     assert.equal(gsiPayloadSchema.safeParse(loadFixture()).success, true);
   });
 
-  it('accepts an empty envelope and unknown top-level sections', () => {
-    assert.equal(gsiPayloadSchema.safeParse({}).success, true);
+  it('rejects empty or unrelated envelopes but accepts GSI sections', () => {
+    assert.equal(gsiPayloadSchema.safeParse({}).success, false);
     assert.equal(
       gsiPayloadSchema.safeParse({ extra: { anything: true } }).success,
+      false,
+    );
+    assert.equal(
+      gsiPayloadSchema.safeParse({ provider: { appid: 730 } }).success,
       true,
+    );
+    assert.equal(
+      gsiPayloadSchema.safeParse({ map: { name: 'de_mirage' } }).success,
+      true,
+    );
+  });
+
+  it('caps the number of players in an allplayers section', () => {
+    const players = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `p${index}`,
+          { name: `p${index}` },
+        ]),
+      );
+    assert.equal(
+      gsiPayloadSchema.safeParse({
+        map: { name: 'de_mirage' },
+        allplayers: players(32),
+      }).success,
+      true,
+    );
+    assert.equal(
+      gsiPayloadSchema.safeParse({
+        map: { name: 'de_mirage' },
+        allplayers: players(33),
+      }).success,
+      false,
     );
   });
 

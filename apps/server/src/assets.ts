@@ -13,6 +13,10 @@ import type { HudState } from '@chudhud/shared';
  * without touching the manifest.
  */
 
+const MAX_ASSET_URL_LENGTH = 2048;
+const MAX_MANIFEST_TEAMS = 64;
+const MAX_MANIFEST_PLAYERS = 256;
+
 export const assetManifestSchema = z
   .object({
     /** Keyed by team name, short name or sticky id (`a` / `b`). */
@@ -21,7 +25,7 @@ export const assetManifestSchema = z
         z.string(),
         z
           .object({
-            logo: z.string().min(1).optional(),
+            logo: z.string().min(1).max(MAX_ASSET_URL_LENGTH).optional(),
           })
           .strict(),
       )
@@ -32,8 +36,8 @@ export const assetManifestSchema = z
         z.string(),
         z
           .object({
-            photo: z.string().min(1).optional(),
-            cam: z.string().min(1).optional(),
+            photo: z.string().min(1).max(MAX_ASSET_URL_LENGTH).optional(),
+            cam: z.string().min(1).max(MAX_ASSET_URL_LENGTH).optional(),
           })
           .strict(),
       )
@@ -48,21 +52,59 @@ export interface AssetSummary {
   players: number;
 }
 
-const ABSOLUTE_URL = /^(https?:|data:|blob:|\/)/i;
+const SAFE_ABSOLUTE = /^(https?:\/\/|data:image\/(?:png|jpe?g|gif|webp|avif);base64,)/i;
+const SAFE_ROOT = /^\/(?!\/|\\)/;
+const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
-/** Turn a manifest value into something an <img src> can use. */
+function decodeFully(value: string): string | null {
+  let decoded = value;
+  for (let index = 0; index < 3; index += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      return null;
+    }
+    if (next === decoded) return decoded;
+    decoded = next;
+  }
+  return decoded;
+}
+
+/**
+ * Turn a manifest/override value into something an <img src> can use.
+ * Rejects protocol-relative (`//host`), backslash (`/\host`) and encoded
+ * traversal values so operator/manifest data cannot point the overlay at
+ * arbitrary documents or escape `/assets`.
+ */
 export function resolveAssetUrl(value: string): string {
   const trimmed = value.trim();
   if (!trimmed) return '';
-  if (ABSOLUTE_URL.test(trimmed)) return trimmed;
-  return `/assets/${trimmed.replace(/^\.?\//, '')}`;
+  if (SAFE_ABSOLUTE.test(trimmed)) return trimmed;
+  if (SCHEME.test(trimmed)) return '';
+  if (/^\/[\\/]/.test(trimmed) || trimmed.startsWith('\\')) return '';
+  if (SAFE_ROOT.test(trimmed)) {
+    const decoded = decodeFully(trimmed);
+    if (!decoded || decoded.includes('\0')) return '';
+    if (/^\/[\\/]/.test(decoded) || decoded.startsWith('\\')) return '';
+    if (decoded.split(/[\\/]+/).some((segment) => segment === '..')) {
+      return '';
+    }
+    return trimmed;
+  }
+
+  const relative = trimmed.replace(/^\.\//, '');
+  const decoded = decodeFully(relative);
+  if (!decoded || decoded.includes('\0')) return '';
+  if (SCHEME.test(decoded) || /^[a-zA-Z]:/.test(decoded)) return '';
+  if (/^\/[\\/]/.test(decoded) || decoded.startsWith('\\')) return '';
+  if (decoded.split(/[\\/]+/).some((segment) => segment === '..')) return '';
+  return `/assets/${relative.replace(/^\/+/, '')}`;
 }
 
-function hasLocalParentTraversal(value: string): boolean {
-  if (ABSOLUTE_URL.test(value)) return false;
-  return value
-    .split(/[\\/]/)
-    .some((segment) => segment === '..');
+/** True when a manifest/override URL resolves to a safe local/remote asset. */
+export function isSafeAssetUrl(value: string): boolean {
+  return resolveAssetUrl(value) !== '';
 }
 
 /** Validate and normalize a manifest payload; returns null when invalid. */
@@ -73,13 +115,19 @@ export function parseAssetManifest(
   if (!parsed.success) return null;
 
   const manifest = parsed.data;
+  if (Object.keys(manifest.teams ?? {}).length > MAX_MANIFEST_TEAMS) {
+    return null;
+  }
+  if (Object.keys(manifest.players ?? {}).length > MAX_MANIFEST_PLAYERS) {
+    return null;
+  }
 
   for (const entry of Object.values(manifest.teams ?? {})) {
-    if (entry.logo && hasLocalParentTraversal(entry.logo)) return null;
+    if (entry.logo && !isSafeAssetUrl(entry.logo)) return null;
   }
   for (const entry of Object.values(manifest.players ?? {})) {
-    if (entry.photo && hasLocalParentTraversal(entry.photo)) return null;
-    if (entry.cam && hasLocalParentTraversal(entry.cam)) return null;
+    if (entry.photo && !isSafeAssetUrl(entry.photo)) return null;
+    if (entry.cam && !isSafeAssetUrl(entry.cam)) return null;
   }
 
   return { manifest, summary: summarizeManifest(manifest) };

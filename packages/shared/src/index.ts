@@ -243,6 +243,8 @@ export interface HudState {
  * envelope and the shapes we depend on, then normalize defensively.
  * ------------------------------------------------------------------ */
 
+export const MAX_GSI_PLAYERS = 32;
+
 export const gsiPayloadSchema = z
   .object({
     provider: z.record(z.string(), z.any()).optional(),
@@ -256,7 +258,21 @@ export const gsiPayloadSchema = z
     phase_countdowns: z.record(z.string(), z.any()).optional(),
     grenades: z.record(z.string(), z.any()).optional(),
   })
-  .passthrough();
+  .passthrough()
+  .refine(
+    (payload) =>
+      payload.provider !== undefined ||
+      payload.map !== undefined ||
+      payload.allplayers !== undefined ||
+      payload.player !== undefined,
+    { message: 'Not a GSI payload' },
+  )
+  .refine(
+    (payload) =>
+      !payload.allplayers ||
+      Object.keys(payload.allplayers).length <= MAX_GSI_PLAYERS,
+    { message: `Too many players in GSI payload (max ${MAX_GSI_PLAYERS})` },
+  );
 
 export type GsiPayload = z.infer<typeof gsiPayloadSchema>;
 

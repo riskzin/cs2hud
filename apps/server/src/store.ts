@@ -187,6 +187,19 @@ export class GameStore extends EventEmitter {
   }
 
   setGsi(raw: GsiPayload): void {
+    const hasPlayers =
+      Object.keys(raw.allplayers ?? {}).length > 0 ||
+      Object.keys(raw.player ?? {}).length > 0;
+    const hasMap = Object.keys(raw.map ?? {}).length > 0;
+
+    // Provider-only heartbeats or junk envelopes must not stop mock mode or
+    // freeze the HUD on a snapshot that was never live game data.
+    if (!hasPlayers && !hasMap) {
+      if (this.source === 'mock') return;
+      this.lastGsiAt = Date.now();
+      return;
+    }
+
     const wasMock = this.source === 'mock';
     this.stopMock();
 
