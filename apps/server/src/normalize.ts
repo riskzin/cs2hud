@@ -737,7 +737,9 @@ export function normalizeGsi(
     str(rawRound.phase, str(rawMap.phase, '')),
   );
   const phase = normalizePhase(phaseSource);
-  const mapPhase = str(rawMap.phase) || previous?.mapPhase;
+  const sameMapAsPrevious = !previous || previous.match.mapName === mapName;
+  const mapPhase =
+    str(rawMap.phase) || (sameMapAsPrevious ? previous?.mapPhase : undefined);
   const timeoutSide: Side | undefined =
     rawPhase.phase === 'timeout_ct'
       ? 'CT'

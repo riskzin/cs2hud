@@ -61,26 +61,59 @@ export function renderGsiConfig(
 ): string {
   let text = template.replace(
     /("uri"\s+)"[^"]*"/,
-    `$1"${options.uri.replace(/"/g, '')}"`,
+    (_match, prefix: string) => `${prefix}"${options.uri.replace(/"/g, '')}"`,
   );
 
   const token = options.token?.trim();
   if (!token) return text;
 
   const safeToken = token.replace(/["\r\n]/g, '');
-  if (/"auth"\s*\{/.test(text)) {
-    text = text.replace(/(\"token\"\s+)"[^"]*"/, `$1"${safeToken}"`);
-    return text;
+  const authBlock = /("auth"\s*\{)([\s\S]*?)(\})/.exec(text);
+  if (authBlock) {
+    const [whole, open, body, close] = authBlock;
+    let nextBody: string;
+    const tokenPattern = /("token"\s+)"[^"]*"/;
+    if (tokenPattern.test(body)) {
+      nextBody = body.replace(
+        tokenPattern,
+        (_match, prefix: string) => `${prefix}"${safeToken}"`,
+      );
+    } else {
+      const newline = text.includes('\r\n') ? '\r\n' : '\n';
+      const lineStart = text.lastIndexOf('\n', authBlock.index) + 1;
+      const authIndent = /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? '';
+      const trimmed = body.replace(/\s*$/, '');
+      const trailing = body.slice(trimmed.length);
+      if (trimmed.trim() === '') {
+        nextBody = `${newline}${authIndent}    "token"       "${safeToken}"${newline}${authIndent}`;
+      } else if (trimmed.includes('\n')) {
+        const innerIndent =
+          /\n([ \t]*)\S/.exec(trimmed)?.[1] ?? `${authIndent}    `;
+        nextBody = `${trimmed}${newline}${innerIndent}"token"       "${safeToken}"${trailing}`;
+      } else {
+        nextBody = `${trimmed} "token" "${safeToken}" `;
+      }
+    }
+    return (
+      text.slice(0, authBlock.index) +
+      open +
+      nextBody +
+      close +
+      text.slice(authBlock.index + whole.length)
+    );
   }
 
-  const authBlock = `    "auth"\n    {\n        "token"       "${safeToken}"\n    }\n`;
+  const newAuthBlock = `    "auth"\n    {\n        "token"       "${safeToken}"\n    }\n`;
   if (/"heartbeat"\s+"[^"]*"\s*\n/.test(text)) {
     text = text.replace(
       /("heartbeat"\s+"[^"]*"\s*\n)/,
-      `$1${authBlock}`,
+      (_match, line: string) => `${line}${newAuthBlock}`,
     );
   } else {
-    text = text.replace(/(    "data"\s*\n)/, `${authBlock}$1`);
+    text = text.replace(
+      /(    "data"\s*\n)/,
+      (_match, line: string) => `${newAuthBlock}${line}`,
+    );
   }
   return text;
 }

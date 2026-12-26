@@ -112,6 +112,47 @@ describe('GSI config rendering', () => {
     assert.equal((twice.match(/"token"/g) ?? []).length, 1);
     assert.match(twice, /"token"\s+"second"/);
     assert.ok(!twice.includes('first'));
+
+    const literal = renderGsiConfig(once, {
+      uri: 'http://127.0.0.1:31982/gsi',
+      token: 'sec$&ond',
+    });
+    assert.match(literal, /"token"\s+"sec\$&ond"/);
+  });
+
+  it('inserts a token into an existing auth block that has no token yet', () => {
+    const custom = [
+      '"Custom"',
+      '{',
+      '    "uri" "http://old/gsi"',
+      '    "auth"',
+      '    {',
+      '        "mode" "1"',
+      '    }',
+      '    "data"',
+      '    {',
+      '    }',
+      '}',
+      '',
+    ].join('\n');
+    const rendered = renderGsiConfig(custom, {
+      uri: 'http://127.0.0.1:31982/gsi',
+      token: 'tok',
+    });
+    assert.equal((rendered.match(/"auth"/g) ?? []).length, 1);
+    assert.match(rendered, /"mode"\s+"1"/);
+    assert.match(rendered, /"token"\s+"tok"/);
+    assert.ok(rendered.indexOf('"token"') < rendered.indexOf('"data"'));
+    assert.ok(rendered.indexOf('"mode"') < rendered.indexOf('"token"'));
+
+    const inline = '"Custom" { "uri" "http://old" "auth" { "mode" "1" } "data" { } }';
+    const inlineRendered = renderGsiConfig(inline, {
+      uri: 'http://new/gsi',
+      token: 'tok',
+    });
+    assert.match(inlineRendered, /"mode"\s+"1"/);
+    assert.match(inlineRendered, /"token"\s+"tok"/);
+    assert.equal((inlineRendered.match(/"auth"/g) ?? []).length, 1);
   });
 
   it('builds the config from the repo template', async () => {

@@ -31,6 +31,7 @@ export class SteamAvatars {
     private readonly cacheFile: string | null,
     private readonly apiKey: string | undefined,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly requestTimeoutMs = 10_000,
   ) {
     this.load();
   }
@@ -59,7 +60,19 @@ export class SteamAvatars {
     url.searchParams.set('key', this.apiKey);
     url.searchParams.set('steamids', ids.join(','));
 
-    const response = await this.fetchImpl(url.toString());
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url.toString(), {
+        signal: AbortSignal.timeout(this.requestTimeoutMs),
+      });
+    } catch (error) {
+      if ((error as { name?: string } | null)?.name === 'TimeoutError') {
+        throw new Error(
+          `Steam API request timed out after ${this.requestTimeoutMs} ms`,
+        );
+      }
+      throw error;
+    }
     if (!response.ok) {
       throw new Error(`Steam API responded ${response.status}`);
     }

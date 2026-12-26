@@ -136,10 +136,20 @@ function targetDisplay() {
 }
 
 function load(win: BrowserWindow): void {
+  let retryTimer: NodeJS.Timeout | null = null;
+  win.webContents.on('did-finish-load', () => {
+    if (!retryTimer) return;
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  });
   win.webContents.on('did-fail-load', (_event, code, description) => {
     if (code === -3) return; // ERR_ABORTED: a newer load already took over
+    if (retryTimer) return;
     console.error(`[${mode}] load failed (${code} ${description}); retrying in 3s`);
-    setTimeout(() => void win.loadURL(url), 3000);
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (!win.isDestroyed()) void win.loadURL(url);
+    }, 3000);
   });
   void win.loadURL(url);
 }

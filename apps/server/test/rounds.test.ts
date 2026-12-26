@@ -99,6 +99,26 @@ describe('round history', () => {
     assert.deepEqual(next, []);
   });
 
+  it('resets on a jump of more than one round', () => {
+    const history = [{ round: 13, winner: 'a' as const, method: 'unknown' as const, scoreA: 8, scoreB: 5 }];
+    assert.deepEqual(
+      updateRoundHistory(
+        history,
+        snapshot({ round: 4, scoreA: 1, scoreB: 0 }),
+        snapshot({ round: 8, scoreA: 2, scoreB: 0 }),
+      ),
+      [],
+    );
+    assert.deepEqual(
+      updateRoundHistory(
+        history,
+        snapshot({ round: 4, scoreA: 1, scoreB: 0 }),
+        snapshot({ round: 8, scoreA: 1, scoreB: 0 }),
+      ),
+      [],
+    );
+  });
+
   it('keeps only the last half (12 rounds)', () => {
     let history: ReturnType<typeof updateRoundHistory> = [];
     let previous = snapshot({ round: 1, scoreA: 0, scoreB: 0 });

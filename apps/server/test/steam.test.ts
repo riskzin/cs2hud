@@ -86,6 +86,25 @@ describe('SteamAvatars', () => {
     );
   });
 
+  it('times out a stalled Steam request', async () => {
+    const hangingFetch = ((_input: any, init?: any) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(init.signal.reason ?? new Error('aborted')),
+        );
+      })) as typeof fetch;
+    const avatars = new SteamAvatars(
+      tempFile(),
+      'key',
+      hangingFetch,
+      25,
+    );
+    await assert.rejects(
+      () => avatars.refresh(['p1']),
+      /Steam API request timed out after 25 ms/,
+    );
+  });
+
   it('ignores a corrupt cache file', () => {
     const file = tempFile();
     writeFileSync(file, 'not json');

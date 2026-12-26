@@ -76,6 +76,9 @@ export function updateRoundHistory(
   if (!previous) return history;
   if (previous.match.mapName !== current.match.mapName) return [];
   if (current.round < previous.round) return [];
+  // A jump of more than one round is a discontinuity (missed packets, demo
+  // seek, restored stale snapshot); do not record a bogus intervening round.
+  if (current.round > previous.round + 1) return [];
 
   const aScored = current.teams.a.score > previous.teams.a.score;
   const bScored = current.teams.b.score > previous.teams.b.score;

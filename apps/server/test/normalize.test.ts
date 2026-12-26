@@ -646,6 +646,32 @@ describe('overtime and map changes', () => {
     assert.equal(normalizeGsi(positive, null).state.maxRounds, 16);
   });
 
+  it('does not carry mapPhase from the previous map when the new packet omits it', () => {
+    const previous = normalizeGsi(
+      packet({
+        mapName: 'de_mirage',
+        mapPhase: 'gameover',
+        round: 24,
+        phase: 'over',
+        roundPhase: 'over',
+        players: [player('p1', 'p1', 'CT')],
+      }),
+      null,
+    ).state;
+    assert.equal(previous.mapPhase, 'gameover');
+
+    const nextRaw = packet({
+      mapName: 'de_inferno',
+      round: 0,
+      players: [player('p1', 'p1', 'CT')],
+    });
+    delete (nextRaw.map as Raw).phase;
+    const next = normalizeGsi(nextRaw, previous).state;
+    assert.equal(next.match.mapName, 'de_inferno');
+    assert.equal(next.mapPhase, undefined);
+    assert.equal(next.round, 1);
+  });
+
   it('counts the display round from zero-based map.round', () => {
     const live = normalizeGsi(packet({ round: 0, phase: 'live' }), null);
     assert.equal(live.state.round, 1, 'raw 0 live is round 1');
