@@ -9,10 +9,13 @@ package with a GSI receiver, a control plane, and overlay routes for broadcast.
 
 - GSI receiver with validation, normalization, WebSocket broadcast and restart
   recovery
-- A 1920×1080 React overlay: scoreboard with logos, team strips, focused player,
-  calibrated radar with utility, bomb timer and round history
-- Control room: match/roster/series overrides, local assets manifest, OBS scene
-  control, observer focus and refresh-all
+- A 1920×1080 React overlay in an **ESL 2023-style broadcast look**: faceted
+  gold scoreboard bar with a white event/stage kicker strip, HP-width team
+  strips, cam/photo focus bar with sponsor plate, calibrated 300px radar with
+  utility, bomb/defuse timer and round history (Roboto Condensed)
+- Control room: match/roster/series overrides (including event line, stage and
+  sponsor), local assets manifest, OBS scene control, observer focus and
+  refresh-all
 - Independent opt-in toggles for **player photos**, **team logos** and **webcams**
   (each collapses when absent)
 - Production routes: scoreboard, intermission, starting soon, lower third, radar
@@ -90,9 +93,12 @@ npm run layer:control    # operator/control window
 - The layer ignores the mouse, so the game stays fully playable underneath.
 - Hotkeys: `Ctrl+Alt+Shift+M` toggles click-through (to inspect an area),
   `Ctrl+Alt+Shift+Q` quits the layer.
-- Multiple monitors: `npm run layer -- --display=1` (0 is primary).
-- Other routes: `npm run layer -- --route=/control` or a full `--url=...`.
-- Point it at another machine: `npm run layer -- --server=http://192.168.1.50:31982`.
+- Multiple monitors: `npm run layer -- -- --display=1` (0 is primary). npm 11
+  needs the extra `--` to forward flags through the root script; the direct
+  form `npm --workspace @chudhud/layer run start -- --display=1` also works.
+- Other routes: pass `--route=/control` or a full `--url=...` the same way.
+- Point it at another machine: pass `--server=http://192.168.1.50:31982` the
+  same way.
 
 The control window is resizable and independent, so it can stay open next to the
 game while the layer covers the display.
@@ -164,6 +170,9 @@ curl -X PUT http://127.0.0.1:31982/api/match -H "Content-Type: application/json"
   "format": "BO3",
   "mapNumber": 2,
   "leftTeamId": "a",
+  "event": "IEM Cologne 2023 | Day 10",
+  "stage": "Grand Final",
+  "sponsor": "DHL",
   "teams": { "a": { "name": "Team Liquid", "shortName": "TL", "color": "#4cc9f0" } },
   "players": { "76561198000000001": { "realName": "Noah Varga", "country": "SE", "cam": "http://127.0.0.1:8080/cam/n0va" } },
   "veto": [{ "map": "de_ancient", "action": "ban", "team": "b" }]
@@ -174,10 +183,12 @@ curl -X DELETE http://127.0.0.1:31982/api/match
 
 PUT replaces, PATCH deep-merges (teams and roster entries merge per key),
 DELETE clears. Unknown keys are rejected with HTTP 400. Players marked
-`coach` or `observer` are hidden from the strips and team totals. Overrides are
-written to disk even before the first GSI packet arrives, so a pre-show setup
-survives a restart; on boot the saved snapshot and overrides are restored even
-when `MOCK` is on.
+`coach` or `observer` are hidden from the strips and team totals. `event` and
+`stage` fill the scoreboard kicker strip; `sponsor` is shown on the plate under
+the focus bar (plain text or an image URL such as `/assets/sponsors/dhl.png`).
+Overrides are written to disk even before the first GSI packet arrives, so a
+pre-show setup survives a restart; on boot the saved snapshot and overrides are
+restored even when `MOCK` is on.
 
 ## CS2 Game State Integration
 
@@ -191,6 +202,11 @@ when `MOCK` is on.
 3. Play a demo or spectate a match with full all-player data.
 4. The server logs `[gsi] <map> phase=... players=10` when packets arrive.
 
+Or let the server install the config for you: `GET /api/gsi/config` returns the
+generated config for the active port, and `GET /api/gsi/install` detects the CS2
+cfg folder (Steam library folders) and writes it. Set `GSI_TOKEN` to require a
+matching `auth.token` in GSI packets (mismatches get HTTP 401).
+
 The HUD needs spectator/demo data for the full 10-player view. A normal live
 game only exposes the local player.
 
@@ -199,26 +215,25 @@ game only exposes the local player.
 
 ## Identity toggles
 
-Row portraits and team logos appear whenever the current data has an asset for
-them (control-plane, local manifest, or cached Steam avatar) and collapse
-completely when missing. URL flags control the extras:
+Team strips render no portraits; the focus bar is the only place player media
+appears, and it only renders a cam/photo when the matching flag is on and a
+picture exists (nothing is reserved otherwise). Team logos appear in the
+scoreboard logo discs whenever a team has one. URL flags:
 
 | URL parameter | Effect |
 | --- | --- |
-| `photos=manual` | Enable the large focus-bar portrait from control-plane/manifest photos (`photos=1` is an alias) |
-| `photos=steam` | Enable the large focus-bar portrait using synced Steam avatars (also enables it) |
-| `cams=1` | Show the player webcam/feed URL from `/api/match` (`players[id].cam`) in the focus bar |
-| `logos=0` | Hide team logos; logos auto-show when a team has one |
-| `flags=1` | Show country codes |
-| `realnames=1` | Show real names next to nicknames |
+| `photos=manual` | Focus-bar portrait from control-plane/manifest photos (`photos=1` is an alias) |
+| `photos=steam` | Focus-bar portrait using synced Steam avatars |
+| `cams=1` | Focus-bar webcam/feed URL from `/api/match` (`players[id].cam`); wins over photo |
+| `logos=0` | Hide team logo discs (short names are shown instead) |
+| `flags=1` | Show the country code in the focus bar |
+| `realnames=1` | Show the real name in the focus bar |
 | `bg=1` | Add a preview background; omit for OBS transparency |
 
-Photos and cams feed the large focus-bar portrait; rows and the focus bar only
-render an avatar when a picture exists, so nothing is reserved otherwise. The
-server picks one image per player with the usual precedence (control-plane
-override > manifest > Steam cache), so manual photos win over Steam ones.
-`cam` accepts any image or MJPEG URL, so an OBS virtual-cam snapshot or a still
-can be used.
+The server resolves one photo per player with the usual precedence
+(control-plane override > manifest > Steam cache), so manual photos win over
+Steam ones. `cam` accepts any image or MJPEG URL, so an OBS virtual-cam
+snapshot or a still can be used.
 
 Steam sync is explicit, not automatic: set `STEAM_API_KEY`, then call
 `POST /api/photos/steam` before the show. Avatars are cached in
@@ -249,10 +264,10 @@ packages/
 - Radar uses real map art now. SimpleRadar images (readtldr.gg/simpleradar) and
   CS2 overview art are bundled for local/private use; verify licensing before
   distributing or using them at a public event.
-- Radar shows settled smokes as a cloud silhouette, molotov/incendiary flames,
-  and every in-flight grenade with its own icon (smoke, flash, HE, decoy,
-  molotov) from GSI `allgrenades`. Dropped defuse kits and weapons are not
-  exposed by GSI.
+- Radar shows settled smokes as layered cloud puffs inside a ringed area,
+  molotov/incendiary as a flickering glow ellipse with ember points, and every
+  in-flight grenade with its own icon (smoke, flash, HE, decoy, molotov) from
+  GSI `allgrenades`. Dropped defuse kits and weapons are not exposed by GSI.
 - GSI does not expose ADR, killfeed events, or defuse progress; ADR is
   accumulated server-side and the planted site is inferred from the bomb
   position.
