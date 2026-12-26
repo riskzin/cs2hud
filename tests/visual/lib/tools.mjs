@@ -1,15 +1,13 @@
 /*
  * Tool resolution for the visual QA harness.
  *
- * The harness deliberately does NOT add dependencies to package.json by itself.
- * It looks for playwright / pixelmatch / pngjs / jpeg-js in this order:
+ * The harness tools are root devDependencies, but the loader also accepts an
+ * external folder so the harness can run against another checkout:
  *   1. --tools=<dir> (or CHUDHUD_VISUAL_TOOLS)
- *   2. the app root (once the main agent adds `playwright-core` etc. to
- *      package.json and runs `npm install`)
+ *   2. the app root
  *   3. the harness checkout root
- *   4. the shared tooling folder in the OS temp dir, which
- *      `node tests/visual/run.mjs --bootstrap-tools` populates without touching
- *      package.json or package-lock.json.
+ *   4. the shared tooling folder in the OS temp dir, populated on demand by
+ *      `node tests/visual/run.mjs --bootstrap-tools`
  *
  * Screenshots use the locally installed Microsoft Edge / Google Chrome via
  * Playwright channels, so no browser download is required.
@@ -24,7 +22,6 @@ import os from 'node:os';
 export const TOOL_PACKAGES = ['playwright-core', 'pixelmatch', 'pngjs', 'jpeg-js'];
 export const DEFAULT_TOOLS_DIR = path.join(
   os.tmpdir(),
-  'opencode',
   'chudhud-visual-qa-tools',
 );
 
@@ -93,7 +90,7 @@ export async function loadTools({ candidates, bootstrap = false }) {
     }
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const command = `${npm} install --prefix "${dir}" ${TOOL_PACKAGES.join(' ')} --no-audit --no-fund`;
-    console.log(`[visual-qa] installing harness tooling into ${dir} (not in package.json)`);
+    console.log(`[visual-qa] installing harness tooling into ${dir}`);
     const result = spawnSync(command, { stdio: 'inherit', shell: true });
     if (result.status !== 0) {
       throw new Error(`npm install failed with exit code ${result.status ?? 'unknown'}`);
@@ -105,9 +102,8 @@ export async function loadTools({ candidates, bootstrap = false }) {
     throw new Error(
       [
         'Visual QA tooling is not installed.',
-        'Install it without editing package.json:',
+        'Run npm install in the repository, or install the tools into a temp dir:',
         '  node tests/visual/run.mjs --bootstrap-tools',
-        '(or add playwright-core, pixelmatch, pngjs, jpeg-js as devDependencies and run npm install)',
         `Looked in: ${dirs.join(', ')}`,
       ].join('\n'),
     );

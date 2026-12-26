@@ -7,11 +7,11 @@
  *   node tests/visual/run.mjs --only=hud-live # run one scenario group
  *   node tests/visual/run.mjs --bootstrap-tools  # install tooling in temp dir
  *
- * No dependencies are declared in package.json by this harness. It resolves
- * playwright/pixelmatch/pngjs/jpeg-js from the app root, this checkout, or the
- * temp tooling dir (see lib/tools.mjs). Everything runs against the built
- * client (apps/server/public) through a throwaway server on a spare port with
- * MOCK=0, a temp STATE_FILE and a temp ASSETS_DIR. No CS2, OBS or Steam needed.
+ * The harness tooling (playwright-core, pixelmatch, pngjs, jpeg-js) is declared
+ * in the root devDependencies; it can also be resolved from --tools or a temp
+ * tooling dir (see lib/tools.mjs). Everything runs against the built client
+ * (apps/server/public) through a throwaway server on a spare port with MOCK=0,
+ * a temp STATE_FILE and a temp ASSETS_DIR. No CS2, OBS or Steam needed.
  */
 import {
   existsSync,
@@ -58,7 +58,7 @@ function parseArgs(argv) {
     help: false,
     label: null,
     maxDiff: null,
-    dataDir: path.join(os.tmpdir(), 'opencode', 'chudhud-visual-qa'),
+    dataDir: path.join(os.tmpdir(), 'chudhud-visual-qa'),
   };
 
   for (const arg of argv) {
@@ -124,7 +124,7 @@ Options:
   --max-diff=<ratio>    Override allowed differing-pixel ratio for baselines
                         (default 0.0005 per screenshot)
   --data-dir=<dir>      Throwaway dir for state.json + generated assets
-                        (default: ${path.join(os.tmpdir(), 'opencode', 'chudhud-visual-qa')})
+                        (default: ${path.join(os.tmpdir(), 'chudhud-visual-qa')})
   --verbose, -v         Print every check, not just failures
   --list                List scenarios and exit
   --label=<text>        Free-form label recorded in the run report

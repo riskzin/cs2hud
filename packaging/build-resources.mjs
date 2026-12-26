@@ -65,7 +65,7 @@ async function assertSafeOutDir(out) {
   }
   if (!existsSync(out)) return;
   // Only ever delete a directory that looks like previous build output.
-  for (const marker of ['.git', 'package.json', 'AGENTS.md', 'package-lock.json']) {
+  for (const marker of ['.git', 'package.json', 'package-lock.json']) {
     if (existsSync(path.join(out, marker))) {
       throw new Error(`Refusing to clean ${out}: it contains ${marker}`);
     }

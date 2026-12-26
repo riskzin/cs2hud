@@ -414,7 +414,8 @@ export const SCENARIOS = [
       t.eq('initial snapshot has no state (mock disabled)', initial.state, null);
       t.eq('initial snapshot source', initial.source, 'gsi');
 
-      t.eq('config theme', (await server.getJson('/api/config')).theme, 'broadcast-dark');
+      const removedConfig = await server.request('GET', '/api/config');
+      t.eq('removed /api/config -> 404', removedConfig.status, 404);
 
       const missing = await server.request('GET', '/api/does-not-exist');
       t.eq('unknown /api route -> 404', missing.status, 404);

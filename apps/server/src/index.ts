@@ -798,18 +798,6 @@ app.post('/api/observer/auto/accept', async (_req, res) => {
   });
 });
 
-app.get('/api/config', (_req, res) => {
-  res.json({
-    theme: 'broadcast-dark',
-    identity: {
-      photos: false,
-      logos: false,
-      flags: false,
-      realNames: false,
-    },
-  });
-});
-
 /* ------------------------------------------------------------------ *
  * GSI config helper
  *
