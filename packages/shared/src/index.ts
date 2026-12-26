@@ -227,6 +227,12 @@ export interface HudState {
   mapPhase?: string;
   /** Which side called the current tactical timeout (`timeout_ct` / `timeout_t`). */
   timeoutSide?: Side;
+  /**
+   * Model estimate of the CT side winning the current round (0..1), computed
+   * from live GSI state by `ctWinProbability` in winprob.ts. Absent when no
+   * model estimate is available.
+   */
+  winProbability?: number;
 }
 
 /* ------------------------------------------------------------------ *
@@ -289,6 +295,8 @@ export function mapDisplayName(mapName: string): string {
 export function mapShortName(mapName: string): string {
   return mapName.replace(/^(de|cs|ar)_/, '').replace(/_/g, ' ').toUpperCase();
 }
+
+export * from './winprob';
 
 /** Series wins needed to take the match (0 for BO1, where none are shown). */
 export function seriesWinsNeeded(format: MatchFormat): number {

@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import {
   createMockState,
+  ctWinProbability,
   type GsiPayload,
   type HudState,
   type Source,
@@ -56,6 +57,9 @@ export class GameStore extends EventEmitter {
   private repository?: StateRepository;
   private saveTimer: NodeJS.Timeout | null = null;
   private saveThrottleMs: number;
+  private equipAtStart: { ct: number; t: number } | null = null;
+  private equipRound = 0;
+  private equipMap = '';
 
   constructor(options: GameStoreOptions) {
     super();
@@ -68,6 +72,7 @@ export class GameStore extends EventEmitter {
       // restart with the default MOCK=1 still recovers the match in progress.
       if (!this.restore()) {
         this.baseState = createMockState();
+        this.baseState.winProbability = ctWinProbability(this.baseState);
         this.state = this.render();
         this.startMock();
       }
@@ -158,6 +163,29 @@ export class GameStore extends EventEmitter {
     if (this.state) this.emit('state', this.state);
   }
 
+  /** Remember per-side equipment at the end of freezetime for win probability. */
+  private captureRoundEquip(state: HudState): void {
+    if (
+      state.match.mapName !== this.equipMap ||
+      state.round !== this.equipRound
+    ) {
+      this.equipAtStart = null;
+      this.equipRound = state.round;
+      this.equipMap = state.match.mapName;
+    }
+    if (state.phase !== 'freezetime') return;
+
+    let ct = 0;
+    let t = 0;
+    for (const team of [state.teams.a, state.teams.b]) {
+      for (const player of team.players) {
+        if (player.team === 'CT') ct += player.equipValue ?? 0;
+        else t += player.equipValue ?? 0;
+      }
+    }
+    this.equipAtStart = { ct, t };
+  }
+
   setGsi(raw: GsiPayload): void {
     const wasMock = this.source === 'mock';
     this.stopMock();
@@ -180,6 +208,10 @@ export class GameStore extends EventEmitter {
       previousForNormalize,
       this.hasGsi ? this.assignment : {},
     );
+    this.captureRoundEquip(result.state);
+    result.state.winProbability = ctWinProbability(result.state, {
+      ...(this.equipAtStart ? { equipAtStart: this.equipAtStart } : {}),
+    });
 
     this.adr.advance(previous, result.state.round, result.state.match.mapName);
     this.adr.observe(result.state);
@@ -249,6 +281,7 @@ export class GameStore extends EventEmitter {
     if (!saved.state) return false;
 
     this.baseState = saved.state;
+    this.baseState.winProbability ??= ctWinProbability(this.baseState);
     this.radar.reset();
     if (!this.baseState.roundHistory) this.baseState.roundHistory = [];
     if (!this.baseState.grenades) this.baseState.grenades = [];
@@ -358,6 +391,8 @@ export class GameStore extends EventEmitter {
         index += 1;
       }
     }
+
+    state.winProbability = ctWinProbability(state);
 
     // Re-render so manifest assets and match overrides stay on top of mock data.
     this.state = this.render();
