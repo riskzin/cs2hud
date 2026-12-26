@@ -1,165 +1,188 @@
 import { memo, type CSSProperties } from 'react';
 import type { PlayerState, TeamState } from '@chudhud/shared';
+import { PlayerAvatar, TeamLogo } from '@/components/Avatar';
 import {
   ArmorIcon,
   DefuseIcon,
-  KillIcon,
   SkullIcon,
   UtilityPips,
 } from '@/components/icons';
-import { readableInk } from '@/lib/color';
 import { WeaponIcon } from '@/components/WeaponIcon';
+import { formatMoney, healthColor } from '@/lib/format';
+import { readableInk, teamSurface } from '@/lib/color';
+import type { IdentityOptions } from '@/lib/identity';
 
 interface TeamStripProps {
   team: TeamState;
   side: 'left' | 'right';
   focusSteamId?: string;
+  identity: IdentityOptions;
 }
 
-/**
- * ESL 2023-style side strip: five 88px rows anchored bottom-left/right.
- * Alive rows: health-width team-color top tier + dark stat tier.
- * Dead rows: flat dark row with a large skull at the outer edge.
- */
 export const TeamStrip = memo(function TeamStrip({
   team,
   side,
   focusSteamId,
+  identity,
 }: TeamStripProps) {
+  const utility = team.players.reduce(
+    (totals, player) => ({
+      smoke: totals.smoke + player.grenades.smoke,
+      flash: totals.flash + player.grenades.flash,
+      he: totals.he + player.grenades.he,
+      molotov: totals.molotov + player.grenades.molotov,
+      decoy: totals.decoy + player.grenades.decoy,
+    }),
+    { smoke: 0, flash: 0, he: 0, molotov: 0, decoy: 0 },
+  );
+
   return (
     <section
-      className={`team-strip team-strip--${side}`}
+      className={`team-strip team-strip--${side} panel`}
       style={
         {
           '--team-color': team.color,
-          '--badge-ink': readableInk(team.color),
+          '--team-surface': teamSurface(team.color),
+          '--team-ink': readableInk(teamSurface(team.color)),
         } as CSSProperties
       }
-      aria-label={team.name}
     >
-      {team.players.map((player) => (
-        <PlayerRow
-          key={player.steamId}
-          player={player}
-          focused={player.steamId === focusSteamId}
-        />
-      ))}
+      <div className="strip-head">
+        {identity.logos && team.logo && <TeamLogo team={team} size={24} />}
+        <span className="strip-name">{team.name}</span>
+        <span className={`side-pill side-pill--${team.side.toLowerCase()}`}>
+          {team.side}
+        </span>
+        <span className="strip-money">${formatMoney(team.money)}</span>
+      </div>
+
+      <div className="strip-utility">
+        <span className="strip-utility-label">UTILITY</span>
+        <UtilityPips grenades={utility} />
+      </div>
+
+      <div className="strip-body">
+        {team.players.map((player) => (
+          <PlayerRow
+            key={player.steamId}
+            player={player}
+            focused={player.steamId === focusSteamId}
+            identity={identity}
+          />
+        ))}
+      </div>
     </section>
   );
 });
 
-function CamBadge() {
-  return (
-    <span className="player-cam-badge" aria-hidden="true">
-      <svg viewBox="0 0 16 12" width="12" height="9" fill="currentColor">
-        <path d="M1 2.2C1 1.5 1.5 1 2.2 1h7.1c.7 0 1.2.5 1.2 1.2v1.1l3-1.7c.5-.3 1.1 0 1.1.6v6.6c0 .6-.6.9-1.1.6l-3-1.7v1.1c0 .7-.5 1.2-1.2 1.2H2.2c-.7 0-1.2-.5-1.2-1.2V2.2z" />
-      </svg>
-    </span>
-  );
-}
-
 function PlayerRow({
   player,
   focused,
+  identity,
 }: {
   player: PlayerState;
   focused: boolean;
+  identity: IdentityOptions;
 }) {
-  const slot = player.observerSlot + 1;
-
-  if (!player.alive) {
-    return (
-      <div
-        className={`player-row player-row--dead${focused ? ' is-focused' : ''}`}
-        title={`${player.name} — ${player.kills}/${player.assists}/${player.deaths} — ADR ${player.adr}`}
-      >
-        <span className="player-skull-big" aria-hidden="true">
-          <SkullIcon size={40} />
-        </span>
-        <div className="player-dead-main">
-          <div className="player-dead-name">{player.name}</div>
-          <div className="player-dead-stats">
-            <span className="stat stat--adr">ADR {player.adr}</span>
-            <span className="stat">
-              <KillIcon size={14} />
-              {player.kills}
-            </span>
-            <span className="stat">
-              <SkullIcon size={13} />
-              {player.deaths}
-            </span>
-          </div>
-          <div className="player-dead-foot">
-            <span className="player-money">${player.money}</span>
-            {player.armor > 0 && (
-              <span className="player-armor">
-                <ArmorIcon helmet={player.helmet} size={13} />
-              </span>
-            )}
-            {player.hasDefuseKit && (
-              <span className="player-armor">
-                <DefuseIcon size={14} />
-              </span>
-            )}
-            <UtilityPips grenades={player.grenades} />
-          </div>
-        </div>
-        {focused && <CamBadge />}
-      </div>
-    );
-  }
-
   const primary = player.weapons[0];
-  const health = Math.max(0, Math.min(100, Math.round(player.health)));
-  const low = health <= 25;
+  const hasPortrait = Boolean(player.photo);
 
   return (
     <div
-      className={`player-row player-row--alive${focused ? ' is-focused' : ''}${
-        low ? ' is-low' : ''
-      }`}
-      title={`${player.name} — ${player.kills}/${player.assists}/${player.deaths} — ADR ${player.adr}`}
+      className={`player-row ${focused ? 'is-focused' : ''} ${
+        player.alive ? '' : 'is-dead'
+      } ${hasPortrait ? 'has-portrait' : ''}`}
+      title={`${player.name} — ${player.health} HP — ${player.kills}/${player.assists}/${player.deaths}`}
     >
-      <div className="player-top">
-        <span className="player-hp-fill" style={{ width: `${health}%` }} />
-        <span className="player-hp">{health}</span>
-        <span className="player-name">{player.name}</span>
-        <span className="player-weapon">
-          {primary ? (
-            <WeaponIcon name={primary.name} width={46} height={18} />
-          ) : null}
-        </span>
-      </div>
-
-      <div className="player-bottom">
-        <div className="pb-row pb-row--kd">
-          <span className="stat">
-            <KillIcon size={14} />
-            {player.kills}
-          </span>
-          <span className="stat">
-            <SkullIcon size={13} />
-            {player.deaths}
-          </span>
-          <span className="player-util">
-            <UtilityPips grenades={player.grenades} />
-            {player.hasDefuseKit && <DefuseIcon size={14} />}
+      {hasPortrait && (
+        <div className="player-portrait">
+          <PlayerAvatar player={player} size={46} />
+          {!player.alive && (
+            <span className="portrait-skull" title="Eliminated">
+              <SkullIcon size={24} />
+            </span>
+          )}
+          <span className="player-slot" aria-hidden="true">
+            {player.observerSlot + 1}
           </span>
         </div>
-        <div className="pb-row pb-row--econ">
-          {player.armor > 0 && (
-            <span className="player-armor">
-              <ArmorIcon helmet={player.helmet} size={13} />
+      )}
+
+      <div className="player-main">
+        <div className="player-top">
+          {!hasPortrait && (
+            <span className="player-slot-inline" aria-hidden="true">
+              {player.observerSlot + 1}
             </span>
+          )}
+          <span className="player-name">{player.name}</span>
+          {!hasPortrait && !player.alive && (
+            <span className="player-dead" title="Eliminated">
+              <SkullIcon size={13} />
+            </span>
+          )}
+          {identity.realNames && player.realName && (
+            <span className="player-real">{player.realName}</span>
+          )}
+          {identity.flags && player.country && (
+            <span className="player-country">{player.country}</span>
           )}
           <span className="player-money">${player.money}</span>
         </div>
+
+        <div className="player-bottom">
+          <span
+            className="player-hp"
+            style={{
+              color: player.alive ? healthColor(player.health) : undefined,
+            }}
+          >
+            {player.alive ? player.health : <SkullIcon size={14} />}
+          </span>
+
+          {player.armor > 0 && (
+            <span className="player-armor" title={`${player.armor} armor`}>
+              <ArmorIcon helmet={player.helmet} size={13} />
+            </span>
+          )}
+
+          <span className="player-kda">
+            <b>{player.kills}</b>
+            <span>/</span>
+            {player.assists}
+            <span>/</span>
+            {player.deaths}
+          </span>
+
+          <span className="player-weapon" title={primary?.name ?? 'No weapon'}>
+            {primary ? <WeaponIcon name={primary.name} /> : '—'}
+          </span>
+
+          <span className="player-badges">
+            <UtilityPips grenades={player.grenades} />
+            {player.hasDefuseKit && (
+              <span className="player-kit" title="Defuse kit">
+                <DefuseIcon size={13} />
+              </span>
+            )}
+          </span>
+        </div>
       </div>
 
-      <span className="player-slot" aria-label={`Observer slot ${slot}`}>
-        {slot}
+      <span className="player-hpbar" aria-hidden="true">
+        <i
+          style={{
+            width: `${
+              player.alive
+                ? Math.max(0, Math.min(100, player.health))
+                : 0
+            }%`,
+            background: player.alive
+              ? healthColor(player.health)
+              : 'transparent',
+          }}
+        />
       </span>
-      {focused && <CamBadge />}
     </div>
   );
 }

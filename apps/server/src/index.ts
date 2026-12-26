@@ -12,6 +12,10 @@ import { SteamAvatars } from './steam';
 import { createObsClientFromEnv } from './obs';
 import { AssetLibrary } from './assets';
 import {
+  AutoObserver,
+  autoObserverConfigSchema,
+} from './auto-observer';
+import {
   autoSceneConfigSchema,
   autoSceneEvent,
   resolveAutoScene,
@@ -58,6 +62,8 @@ const stateFile = process.env.STATE_FILE ?? path.join(dataDir, 'state.json');
 const triggersFile = process.env.TRIGGERS_FILE ?? path.join(dataDir, 'triggers.json');
 const autoSceneFile =
   process.env.AUTO_SCENE_FILE ?? path.join(dataDir, 'auto-scene.json');
+const autoObserverFile =
+  process.env.AUTO_OBSERVER_FILE ?? path.join(dataDir, 'auto-observer.json');
 const assetsDir = process.env.ASSETS_DIR
   ? path.resolve(process.env.ASSETS_DIR)
   : fileURLToPath(new URL('../assets', import.meta.url));
@@ -80,6 +86,15 @@ const consoleConfig = consoleConfigFromEnv();
 const cs2Console = consoleConfig
   ? new Cs2Console(consoleConfig.host, consoleConfig.port)
   : null;
+const autoObserver = new AutoObserver(
+  {},
+  cs2Console
+    ? {
+        sendSpec: (playerName: string) =>
+          cs2Console.send(buildSpecPlayerCommand(playerName)),
+      }
+    : {},
+);
 const app = express();
 
 app.disable('x-powered-by');
@@ -523,6 +538,66 @@ app.post('/api/observer/step', async (req, res) => {
   }
 });
 
+/* ------------------------------------------------------------------ *
+ * Heuristic auto-observer (default off / suggest-only)
+ * ------------------------------------------------------------------ */
+
+app.get('/api/observer/auto', (_req, res) => {
+  res.json({
+    ok: true,
+    file: autoObserverFile,
+    status: autoObserver.snapshot(),
+  });
+});
+
+app.put('/api/observer/auto', async (req, res) => {
+  const parsed = autoObserverConfigSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({
+      ok: false,
+      error: 'Invalid auto-observer config',
+      issues: parsed.error.issues,
+    });
+    return;
+  }
+
+  const settings = autoObserver.setConfig(parsed.data);
+  try {
+    await mkdir(path.dirname(autoObserverFile), { recursive: true });
+    await writeFile(
+      autoObserverFile,
+      JSON.stringify(settings, null, 2),
+      'utf8',
+    );
+    res.json({
+      ok: true,
+      file: autoObserverFile,
+      config: settings,
+      status: autoObserver.snapshot(),
+    });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Could not save auto-observer config',
+      config: settings,
+      status: autoObserver.snapshot(),
+    });
+  }
+});
+
+app.post('/api/observer/auto/accept', async (_req, res) => {
+  const result = await autoObserver.acceptSuggestion();
+  const status = result.ok ? 200 : (result.status ?? 500);
+  res.status(status).json({
+    ...result,
+    ok: result.ok,
+    snapshot: autoObserver.snapshot(),
+  });
+});
+
 app.get('/api/config', (_req, res) => {
   res.json({
     theme: 'broadcast-dark',
@@ -955,6 +1030,7 @@ heartbeatTimer.unref?.();
 store.on('state', broadcast);
 store.on('state', (state: HudState) => {
   void evaluateAutoScene(state);
+  void autoObserver.update(state);
 });
 store.on('source', (source: string) => {
   console.log(`[chudhud] source changed to ${source}`);
@@ -1078,6 +1154,29 @@ void readFile(autoSceneFile, 'utf8')
     if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
       console.warn(
         '[auto-scene] could not load config:',
+        error instanceof Error ? error.message : error,
+      );
+    }
+  });
+
+void readFile(autoObserverFile, 'utf8')
+  .then((text) => {
+    const parsed = autoObserverConfigSchema.safeParse(JSON.parse(text));
+    if (!parsed.success) {
+      console.warn(
+        `[auto-observer] ignoring invalid config: ${autoObserverFile}`,
+      );
+      return;
+    }
+    const settings = autoObserver.setConfig(parsed.data);
+    console.log(
+      `[auto-observer] loaded ${autoObserverFile} (enabled=${settings.enabled}, mode=${settings.mode})`,
+    );
+  })
+  .catch((error) => {
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.warn(
+        '[auto-observer] could not load config:',
         error instanceof Error ? error.message : error,
       );
     }
