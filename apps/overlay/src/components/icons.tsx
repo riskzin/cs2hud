@@ -53,16 +53,58 @@ export function DefuseIcon({ size = 14, className }: IconProps) {
   return <AssetIcon file="defuse.svg" size={size} className={className} />;
 }
 
+export function TimeIcon({ size = 14, className }: IconProps) {
+  return <AssetIcon file="time.svg" size={size} className={className} />;
+}
+
+/** Crosshair target used for kills in the ESL-style stat rows. */
+export function KillIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg
+      className={className ? `glyph-icon ${className}` : 'glyph-icon'}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="4.3" stroke="currentColor" strokeWidth="1.7" />
+      <path
+        d="M8 1.2v3.1M8 11.7v3.1M1.2 8h3.1M11.7 8h3.1"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+      <circle cx="8" cy="8" r="1.1" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Open-hand glyph for assists, matching the kill/death icon weight. */
+export function AssistIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg
+      className={className ? `glyph-icon ${className}` : 'glyph-icon'}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M5.9 14.6h4c.5 0 .9-.2 1.2-.5l2.5-2.9c.4-.5.3-1.2-.2-1.5-.4-.3-1-.2-1.3.1l-1.2 1.1V3c0-.5-.4-.9-.9-.9s-.8.4-.8.9v4h-.4V1.9c0-.5-.4-.9-.9-.9s-.8.4-.8.9v5.2h-.4V2.6c0-.5-.4-.9-.9-.9s-.8.4-.8.9v4.5h-.4V4c0-.5-.4-.9-.9-.9s-.8.4-.8.9v7.2c0 1.9 1.3 3.4 2.9 3.4z" />
+    </svg>
+  );
+}
+
 const UTILITY = [
-  { key: 'smoke', slug: 'smokegrenade', color: '#cbd5e1' },
-  { key: 'flash', slug: 'flashbang', color: '#fde047' },
-  { key: 'he', slug: 'hegrenade', color: '#fb923c' },
-  { key: 'molotov', slug: 'molotov', color: '#f87171' },
-  { key: 'decoy', slug: 'decoy', color: '#c084fc' },
+  { key: 'smoke', slug: 'smokegrenade' },
+  { key: 'flash', slug: 'flashbang' },
+  { key: 'he', slug: 'hegrenade' },
+  { key: 'molotov', slug: 'molotov' },
+  { key: 'decoy', slug: 'decoy' },
 ] as const satisfies ReadonlyArray<{
   key: keyof Grenades;
   slug: string;
-  color: string;
 }>;
 
 export function UtilityPips({ grenades }: { grenades: Grenades }) {
@@ -71,19 +113,15 @@ export function UtilityPips({ grenades }: { grenades: Grenades }) {
 
   return (
     <span className="utility-pips" aria-label="Utility">
-      {active.map(({ key, slug, color }) => (
-        <span
-          key={key}
-          className="util-pip"
-          style={
-            {
-              '--pip': color,
-              '--icon': `url(/weapons/${slug}.svg)`,
-            } as CSSProperties
-          }
-          title={key}
-        >
-          <i />
+      {active.map(({ key, slug }) => (
+        <span key={key} className="util-pip" title={key}>
+          <i
+            style={
+              {
+                '--icon': `url(/weapons/${slug}.svg)`,
+              } as CSSProperties
+            }
+          />
           {grenades[key] > 1 && <em>{grenades[key]}</em>}
         </span>
       ))}

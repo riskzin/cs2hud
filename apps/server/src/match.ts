@@ -46,6 +46,9 @@ export const matchOverridesSchema = z
     format: z.enum(['BO1', 'BO3', 'BO5']).optional(),
     mapNumber: z.number().int().min(1).max(9).optional(),
     leftTeamId: z.enum(['a', 'b']).optional(),
+    event: z.string().min(1).max(80).optional(),
+    stage: z.string().min(1).max(80).optional(),
+    sponsor: z.string().min(1).max(200).optional(),
     veto: z.array(vetoStepSchema).max(9).optional(),
     teams: z
       .object({
@@ -96,6 +99,9 @@ export function applyMatchOverrides(
   if (overrides.leftTeamId !== undefined) {
     next.match.leftTeamId = overrides.leftTeamId;
   }
+  if (overrides.event !== undefined) next.match.event = overrides.event;
+  if (overrides.stage !== undefined) next.match.stage = overrides.stage;
+  if (overrides.sponsor !== undefined) next.match.sponsor = overrides.sponsor;
   if (overrides.veto !== undefined) next.match.veto = overrides.veto;
 
   if (overrides.players) {

@@ -33,6 +33,9 @@ interface Draft {
   format: MatchFormat;
   mapNumber: string;
   leftTeamId: TeamId;
+  event: string;
+  stage: string;
+  sponsor: string;
   teams: Record<TeamId, TeamOverride>;
   veto: VetoStep[];
   players: Record<string, PlayerOverride>;
@@ -74,6 +77,9 @@ function emptyDraft(): Draft {
     format: 'BO1',
     mapNumber: '1',
     leftTeamId: 'a',
+    event: '',
+    stage: '',
+    sponsor: '',
     teams: { a: { ...EMPTY_TEAM }, b: { ...EMPTY_TEAM } },
     veto: [],
     players: {},
@@ -96,6 +102,9 @@ function draftFromOverrides(match: Record<string, any> | undefined): Draft {
   if (match.format) draft.format = match.format;
   if (match.mapNumber) draft.mapNumber = String(match.mapNumber);
   if (match.leftTeamId) draft.leftTeamId = match.leftTeamId;
+  draft.event = asString(match.event);
+  draft.stage = asString(match.stage);
+  draft.sponsor = asString(match.sponsor);
 
   for (const id of ['a', 'b'] as const) {
     const team = match.teams?.[id] ?? {};
@@ -135,6 +144,9 @@ function cleanDraft(draft: Draft): Record<string, unknown> {
     mapNumber: Number(draft.mapNumber) || 1,
     leftTeamId: draft.leftTeamId,
   };
+  if (draft.event.trim()) out.event = draft.event.trim();
+  if (draft.stage.trim()) out.stage = draft.stage.trim();
+  if (draft.sponsor.trim()) out.sponsor = draft.sponsor.trim();
 
   const teams: Record<string, unknown> = {};
   for (const id of ['a', 'b'] as const) {
@@ -538,6 +550,48 @@ export function ControlPage() {
                   <option value="a">Team A</option>
                   <option value="b">Team B</option>
                 </select>
+              </label>
+              <label>
+                Event line
+                <input
+                  value={draft.event}
+                  placeholder="IEM Cologne 2023 | Day 10"
+                  maxLength={80}
+                  onChange={(event) =>
+                    setDraft((current) => ({
+                      ...current,
+                      event: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+              <label>
+                Stage
+                <input
+                  value={draft.stage}
+                  placeholder="Grand Final"
+                  maxLength={80}
+                  onChange={(event) =>
+                    setDraft((current) => ({
+                      ...current,
+                      stage: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+              <label>
+                Sponsor
+                <input
+                  value={draft.sponsor}
+                  placeholder="Text or /assets URL"
+                  maxLength={200}
+                  onChange={(event) =>
+                    setDraft((current) => ({
+                      ...current,
+                      sponsor: event.target.value,
+                    }))
+                  }
+                />
               </label>
             </div>
           </section>

@@ -30,6 +30,9 @@ describe('match override validation', () => {
       format: 'BO3',
       mapNumber: 2,
       leftTeamId: 'b',
+      event: 'IEM Cologne 2023 | Day 10',
+      stage: 'Grand Final',
+      sponsor: 'DHL',
       veto: [
         { map: 'de_ancient', action: 'ban', team: 'a' },
         { map: 'de_mirage', action: 'pick', team: 'b' },
@@ -58,6 +61,9 @@ describe('applyMatchOverrides', () => {
       format: 'BO3',
       mapNumber: 2,
       leftTeamId: 'b',
+      event: 'IEM Cologne 2023 | Day 10',
+      stage: 'Grand Final',
+      sponsor: 'DHL',
       veto: [{ map: 'de_inferno', action: 'decider' }],
       teams: {
         a: { name: 'Team Liquid', shortName: 'TL', color: '#123456' },
@@ -72,6 +78,9 @@ describe('applyMatchOverrides', () => {
     assert.equal(state.match.format, 'BO3');
     assert.equal(state.match.mapNumber, 2);
     assert.equal(state.match.leftTeamId, 'b');
+    assert.equal(state.match.event, 'IEM Cologne 2023 | Day 10');
+    assert.equal(state.match.stage, 'Grand Final');
+    assert.equal(state.match.sponsor, 'DHL');
     assert.deepEqual(state.match.veto, [
       { map: 'de_inferno', action: 'decider' },
     ]);

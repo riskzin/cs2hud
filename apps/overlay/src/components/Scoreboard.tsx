@@ -1,8 +1,5 @@
-import type { CSSProperties } from 'react';
 import { seriesWinsNeeded, type HudState, type TeamState } from '@chudhud/shared';
-import { TeamLogo } from '@/components/Avatar';
-import { readableInk, teamSurface } from '@/lib/color';
-import { formatClock, formatMoney, phaseLabel } from '@/lib/format';
+import { formatClock } from '@/lib/format';
 import type { IdentityOptions } from '@/lib/identity';
 
 interface ScoreboardProps {
@@ -13,6 +10,10 @@ interface ScoreboardProps {
   identity: IdentityOptions;
 }
 
+/**
+ * ESL 2023-style top bar: white kicker strip over a faceted gold bar.
+ * Layout: logo | TEAM | score | round + clock | score | TEAM | logo.
+ */
 export function Scoreboard({
   state,
   left,
@@ -22,111 +23,83 @@ export function Scoreboard({
 }: ScoreboardProps) {
   const seriesNeeded = seriesWinsNeeded(state.match.format);
   const urgent = state.phase === 'live' && remaining <= 10;
+  const eventLine =
+    state.match.event?.trim() || `CHUDHUD · ${state.match.format}`;
+  const stageLine =
+    state.match.stage?.trim() ||
+    `MAP ${state.match.mapNumber} · ${state.match.mapDisplayName.toUpperCase()}`;
 
   return (
     <header className="scoreboard">
-      <div className="scoreboard-main panel">
-        <TeamHead
+      <div className="score-kicker">
+        <span className="score-kicker-text">{eventLine}</span>
+        <span className="score-kicker-text score-kicker-text--right">
+          {stageLine}
+        </span>
+      </div>
+
+      <div className="score-bar">
+        <TeamBlock
           team={left}
           align="left"
           showLogo={identity.logos && Boolean(left.logo)}
-          seriesWinsNeeded={seriesNeeded}
+          seriesNeeded={seriesNeeded}
         />
-
-        <div
-          className="score-block"
-          style={
-            {
-              '--team-color': left.color,
-              '--team-surface': teamSurface(left.color),
-            } as CSSProperties
-          }
-        >
-          {left.score}
-        </div>
-
-        <div className="clock-block">
-          <div className="round-label">
-            ROUND {state.round}
-            <span>/{state.maxRounds}</span>
-          </div>
-          <div className={`clock ${urgent ? 'clock--urgent' : ''}`}>
+        <div className="score-num">{left.score}</div>
+        <div className="score-clock">
+          <span className="score-round">
+            ROUND {state.round}/{state.maxRounds}
+          </span>
+          <span className={urgent ? 'score-time is-urgent' : 'score-time'}>
             {formatClock(remaining)}
-          </div>
-          <div className={`phase phase--${state.phase}`}>
-            {phaseLabel(state.phase)}
-          </div>
+          </span>
         </div>
-
-        <div
-          className="score-block"
-          style={
-            {
-              '--team-color': right.color,
-              '--team-surface': teamSurface(right.color),
-            } as CSSProperties
-          }
-        >
-          {right.score}
-        </div>
-
-        <TeamHead
+        <div className="score-num">{right.score}</div>
+        <TeamBlock
           team={right}
           align="right"
           showLogo={identity.logos && Boolean(right.logo)}
-          seriesWinsNeeded={seriesNeeded}
+          seriesNeeded={seriesNeeded}
         />
       </div>
     </header>
   );
 }
 
-function TeamHead({
+function TeamBlock({
   team,
   align,
   showLogo,
-  seriesWinsNeeded,
+  seriesNeeded,
 }: {
   team: TeamState;
   align: 'left' | 'right';
   showLogo: boolean;
-  seriesWinsNeeded: number;
+  seriesNeeded: number;
 }) {
   return (
-    <div
-      className={`team-head team-head--${align}`}
-      style={
-        {
-          '--team-color': team.color,
-          '--team-surface': teamSurface(team.color),
-          '--team-ink': readableInk(teamSurface(team.color)),
-        } as CSSProperties
-      }
-    >
-      {showLogo && <TeamLogo team={team} size={34} />}
-      <div className="team-meta">
-        <div className="team-name">{team.name}</div>
-        <div className="team-sub">
-          <span className={`side-pill side-pill--${team.side.toLowerCase()}`}>
-            {team.side}
-          </span>
-          <span className="team-alive">
-            <b>{team.alive}</b> ALIVE
-          </span>
-          {seriesWinsNeeded > 0 && (
-            <span className="series-dots" aria-label="Series score">
-              {Array.from({ length: seriesWinsNeeded }, (_, index) => (
-                <i
-                  key={index}
-                  className={index < team.seriesScore ? 'is-won' : ''}
-                />
-              ))}
-            </span>
-          )}
-          <span className="team-econ">${formatMoney(team.equipValue)}</span>
-          <span className="team-loss">LB ${team.lossBonus}</span>
-        </div>
-      </div>
+    <div className={`score-team score-team--${align}`}>
+      <span className="score-disc">
+        {showLogo && team.logo ? (
+          <img src={team.logo} alt="" draggable={false} />
+        ) : (
+          <b>{team.shortName}</b>
+        )}
+      </span>
+      <span className="score-team-name">{team.name}</span>
+      {seriesNeeded > 0 && (
+        <span
+          className="score-pips"
+          aria-label={`Series wins ${team.seriesScore} of ${seriesNeeded}`}
+        >
+          {Array.from({ length: seriesNeeded }, (_, index) => (
+            <i
+              key={index}
+              className={index < team.seriesScore ? 'is-won' : ''}
+            />
+          ))}
+        </span>
+      )}
     </div>
   );
 }

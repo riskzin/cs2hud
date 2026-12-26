@@ -56,7 +56,7 @@ const GRENADE_ICONS: Record<
  * Each snapshot starts a segment timed to the measured packet interval and
  * the last segment's velocity dead-reckons through late packets, so markers
  * never finish early and sit still between packets. */
-const MARKER_RADAR_SIZE = 380;
+const DEFAULT_RADAR_SIZE = 300;
 const TELEPORT_DISTANCE = 0.12;
 const MAX_EXTRAPOLATE_MS = 140;
 const MIN_SEGMENT_MS = 70;
@@ -135,6 +135,7 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
     [state.teams.a, state.teams.b],
   );
 
+  const layerRef = useRef<HTMLDivElement | null>(null);
   const markerRefs = useRef(new Map<string, HTMLDivElement>());
   const currentPositions = useRef(new Map<string, { x: number; y: number }>());
   const markerAnimations = useRef(new Map<string, MarkerMotion>());
@@ -292,6 +293,8 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
     const animate = (time: number) => {
       const dt = Math.min(64, Math.max(1, time - lastFrame));
       lastFrame = time;
+      // Match the CSS radar size so transforms stay correct at any width.
+      const radarSize = layerRef.current?.clientWidth || DEFAULT_RADAR_SIZE;
 
       for (const [id, motion] of markerAnimations.current) {
         const elapsed = time - motion.start;
@@ -317,8 +320,8 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
         currentPositions.current.set(id, { x, y });
         const element = markerRefs.current.get(id);
         if (element) {
-          element.style.transform = `translate3d(${x * MARKER_RADAR_SIZE}px, ${
-            y * MARKER_RADAR_SIZE
+          element.style.transform = `translate3d(${x * radarSize}px, ${
+            y * radarSize
           }px, 0)`;
         }
       }
@@ -366,14 +369,30 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
         ? right.color
         : '#8fa3b5';
 
+  const pickStep = state.match.veto.find(
+    (step) => step.map === state.match.mapName && step.action === 'pick',
+  );
+  const pickedTeam =
+    pickStep?.team === 'a'
+      ? state.teams.a
+      : pickStep?.team === 'b'
+        ? state.teams.b
+        : null;
+  const pickInfo = pickedTeam
+    ? `Picked by ${pickedTeam.shortName}`
+    : state.match.veto.some(
+          (step) => step.map === state.match.mapName && step.action === 'decider',
+        )
+      ? 'Decider'
+      : `Map ${state.match.mapNumber}`;
+
   return (
     <aside className="radar">
       <div className="radar-head">
-        <span className="radar-series">{state.match.format}</span>
-        <span className="radar-map">
-          {state.match.mapDisplayName.toUpperCase()}
-          <em>MAP {state.match.mapNumber}</em>
+        <span className="radar-playing">
+          Playing on {state.match.mapDisplayName}
         </span>
+        <span className="radar-pick">{pickInfo}</span>
       </div>
 
       <div className="radar-body">
@@ -411,7 +430,7 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
           </svg>
         )}
 
-        <div className="radar-layer">
+        <div className="radar-layer" ref={layerRef}>
           {(state.grenades ?? []).map((grenade) => {
             const style = {
               '--x': grenade.x,
@@ -574,18 +593,6 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
             <span className="radar-pending">RADAR CALIBRATION PENDING</span>
           )}
         </div>
-      </div>
-
-      <div className="radar-foot">
-        <span>
-          <i className="side-dot" style={{ background: left.color }} />
-          {left.shortName} {left.side}
-        </span>
-        <span>
-          <i className="side-dot" style={{ background: right.color }} />
-          {right.shortName} {right.side}
-        </span>
-        <span className="radar-site-legend">A / B</span>
       </div>
     </aside>
   );

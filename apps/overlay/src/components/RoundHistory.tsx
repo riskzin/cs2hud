@@ -1,11 +1,18 @@
 import type { CSSProperties } from 'react';
 import type { HudState, TeamState } from '@chudhud/shared';
-import { BombIcon, DefuseIcon, SkullIcon } from '@/components/icons';
+import { BombIcon, DefuseIcon, SkullIcon, TimeIcon } from '@/components/icons';
 import { readableInk, teamSurface } from '@/lib/color';
 
+function methodLabel(method: string): string {
+  if (method === 'bomb' || method === 'defuse' || method === 'time') {
+    return method;
+  }
+  return 'elimination';
+}
+
 /**
- * Round history for timeouts/downtime. Winners are inferred server-side from
- * score changes; the method is only known when the bomb ended the round.
+ * Round history for timeouts/downtime. Winners and methods are inferred
+ * server-side from score changes and GSI round_wins data.
  */
 export function RoundHistory({
   state,
@@ -22,7 +29,7 @@ export function RoundHistory({
   }
 
   return (
-    <section className="round-history panel" aria-label="Round history">
+    <section className="round-history" aria-label="Round history">
       <div className="rh-head">
         <span>ROUND HISTORY</span>
         <span>LAST {history.length}</span>
@@ -31,12 +38,7 @@ export function RoundHistory({
       <div className="rh-list">
         {history.map((result) => {
           const team = result.winner === 'a' ? left : right;
-          const method =
-            result.method === 'bomb'
-              ? 'bomb'
-              : result.method === 'defuse'
-                ? 'defuse'
-                : 'elimination';
+          const method = methodLabel(result.method);
 
           return (
             <span
@@ -53,10 +55,12 @@ export function RoundHistory({
             >
               <b>{result.round}</b>
               <span className="rh-method">
-                {result.method === 'bomb' ? (
+                {method === 'bomb' ? (
                   <BombIcon size={11} />
-                ) : result.method === 'defuse' ? (
+                ) : method === 'defuse' ? (
                   <DefuseIcon size={11} />
+                ) : method === 'time' ? (
+                  <TimeIcon size={11} />
                 ) : (
                   <SkullIcon size={11} />
                 )}

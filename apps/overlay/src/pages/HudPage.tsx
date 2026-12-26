@@ -1,5 +1,6 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { HudState, TeamState } from '@chudhud/shared';
+import { AliveBox } from '@/components/AliveBox';
 import { BombTimer } from '@/components/BombTimer';
 import { FocusedPlayer } from '@/components/FocusedPlayer';
 import { Radar } from '@/components/Radar';
@@ -81,6 +82,8 @@ function HudStage({
           identity={identity}
         />
 
+        <AliveBox left={left} right={right} />
+
         {state.phase !== 'paused' && (
           <BombTimer bomb={state.bomb} remaining={bombRemaining} />
         )}
@@ -93,13 +96,11 @@ function HudStage({
           team={left}
           side="left"
           focusSteamId={state.focusSteamId}
-          identity={identity}
         />
         <TeamStrip
           team={right}
           side="right"
           focusSteamId={state.focusSteamId}
-          identity={identity}
         />
 
         {focus && (
@@ -107,6 +108,7 @@ function HudStage({
             player={focus.player}
             team={focus.team}
             identity={identity}
+            sponsor={state.match.sponsor}
           />
         )}
       </div>
