@@ -8,7 +8,7 @@ import { SteamAvatars } from '../src/steam';
 const dirs: string[] = [];
 
 function tempFile(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'cs2-hud-steam-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'chudhud-steam-'));
   dirs.push(dir);
   return path.join(dir, 'steam-avatars.json');
 }

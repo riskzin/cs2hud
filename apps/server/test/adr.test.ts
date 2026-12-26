@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { HudState, PlayerState } from '@cs2-hud/shared';
+import type { HudState, PlayerState } from '@chudhud/shared';
 import { AdrTracker } from '../src/adr';
 
 function player(steamId: string, roundDamage: number): PlayerState {

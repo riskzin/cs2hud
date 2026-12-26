@@ -1,4 +1,4 @@
-import type { HudState, RoundResult } from '@cs2-hud/shared';
+import type { HudState, RoundResult } from '@chudhud/shared';
 
 const MAX_HISTORY = 12;
 

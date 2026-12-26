@@ -1,5 +1,5 @@
-﻿import type { CSSProperties } from 'react';
-import type { Grenades } from '@cs2-hud/shared';
+import type { CSSProperties } from 'react';
+import type { Grenades } from '@chudhud/shared';
 
 interface IconProps {
   size?: number;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { CT_COLOR, T_COLOR, gsiPayloadSchema, type GsiPayload } from '@cs2-hud/shared';
+import { CT_COLOR, T_COLOR, gsiPayloadSchema, type GsiPayload } from '@chudhud/shared';
 import { normalizeGsi } from '../src/normalize';
 
 type Raw = Record<string, any>;

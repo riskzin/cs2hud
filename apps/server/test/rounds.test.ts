@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createMockState, type HudState } from '@cs2-hud/shared';
+import { createMockState, type HudState } from '@chudhud/shared';
 import { updateRoundHistory } from '../src/rounds';
 
 function snapshot(

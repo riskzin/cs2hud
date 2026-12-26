@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: [
-      { find: '@cs2-hud/shared', replacement: sharedEntry },
+      { find: '@chudhud/shared', replacement: sharedEntry },
       { find: /^@\//, replacement: `${srcDir}/` },
     ],
   },

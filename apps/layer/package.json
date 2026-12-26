@@ -1,6 +1,6 @@
 {
-  "name": "@cs2-hud/layer",
-  "version": "0.1.0",
+  "name": "@chudhud/layer",
+  "version": "0.2.0",
   "private": true,
   "license": "MIT",
   "type": "module",

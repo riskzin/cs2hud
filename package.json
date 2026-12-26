@@ -1,8 +1,20 @@
 {
-  "name": "cs2-hud",
-  "version": "0.1.0",
+  "name": "chudhud",
+  "version": "0.2.0",
   "private": true,
-  "description": "Local Counter-Strike 2 tournament HUD: GSI receiver, control room, OBS scene control and production overlay routes.",
+  "description": "ChudHUD — a local CS2 HUD (Counter-Strike 2 tournament HUD) with a GSI receiver, control room, OBS scene control and production overlay routes.",
+  "keywords": [
+    "chudhud",
+    "cs2-hud",
+    "cs2 hud",
+    "counter-strike 2 hud",
+    "cs2",
+    "counter-strike",
+    "gsi",
+    "obs",
+    "spectator-hud",
+    "broadcast-hud"
+  ],
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -14,15 +26,15 @@
   ],
   "scripts": {
     "dev": "concurrently -k -n server,overlay -c cyan,magenta \"npm:dev:server\" \"npm:dev:overlay\"",
-    "dev:server": "npm --workspace @cs2-hud/server run dev",
-    "dev:overlay": "npm --workspace @cs2-hud/overlay run dev",
-    "build": "npm --workspace @cs2-hud/overlay run build && npm --workspace @cs2-hud/server run build",
-    "start": "npm --workspace @cs2-hud/server run start",
-    "layer": "npm --workspace @cs2-hud/layer run start",
-    "layer:control": "npm --workspace @cs2-hud/layer run control",
-    "test": "npm --workspace @cs2-hud/server run test",
+    "dev:server": "npm --workspace @chudhud/server run dev",
+    "dev:overlay": "npm --workspace @chudhud/overlay run dev",
+    "build": "npm --workspace @chudhud/overlay run build && npm --workspace @chudhud/server run build",
+    "start": "npm --workspace @chudhud/server run start",
+    "layer": "npm --workspace @chudhud/layer run start",
+    "layer:control": "npm --workspace @chudhud/layer run control",
+    "test": "npm --workspace @chudhud/server run test",
     "check": "npm run typecheck && npm test && npm run build",
-    "typecheck": "npm --workspace @cs2-hud/shared run typecheck && npm --workspace @cs2-hud/server run typecheck && npm --workspace @cs2-hud/overlay run typecheck && npm --workspace @cs2-hud/layer run typecheck"
+    "typecheck": "npm --workspace @chudhud/shared run typecheck && npm --workspace @chudhud/server run typecheck && npm --workspace @chudhud/overlay run typecheck && npm --workspace @chudhud/layer run typecheck"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

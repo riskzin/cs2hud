@@ -1,4 +1,4 @@
-import type { BombState } from '@cs2-hud/shared';
+import type { BombState } from '@chudhud/shared';
 import { BombIcon } from '@/components/icons';
 import { formatClock } from '@/lib/format';
 

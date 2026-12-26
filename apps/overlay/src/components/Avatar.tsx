@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { PlayerState, TeamState } from '@cs2-hud/shared';
+import type { PlayerState, TeamState } from '@chudhud/shared';
 import { hashString } from '@/lib/format';
 
 export function PlayerAvatar({

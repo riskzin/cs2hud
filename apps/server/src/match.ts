@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { HudState } from '@cs2-hud/shared';
+import type { HudState } from '@chudhud/shared';
 
 /*
  * Control-plane overrides.

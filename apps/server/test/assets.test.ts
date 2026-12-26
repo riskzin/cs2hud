@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createMockState } from '@cs2-hud/shared';
+import { createMockState } from '@chudhud/shared';
 import {
   applyAssetManifest,
   parseAssetManifest,

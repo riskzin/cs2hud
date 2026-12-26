@@ -1,4 +1,4 @@
-import type { HudState, TeamState } from '@cs2-hud/shared';
+import type { HudState, TeamState } from '@chudhud/shared';
 
 /**
  * Resolve the left/right teams for the current overlay orientation.

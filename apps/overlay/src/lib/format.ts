@@ -1,4 +1,4 @@
-import type { Phase } from '@cs2-hud/shared';
+import type { Phase } from '@chudhud/shared';
 
 export function formatClock(seconds: number): string {
   const total = Math.max(0, Math.ceil(seconds));

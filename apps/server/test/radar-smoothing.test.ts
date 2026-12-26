@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createMockState, type HudState, type WorldPosition } from '@cs2-hud/shared';
+import { createMockState, type HudState, type WorldPosition } from '@chudhud/shared';
 import { calibrationFor, radarPoint } from '../src/maps';
 import { RadarSmoother } from '../src/radar-smoothing';
 

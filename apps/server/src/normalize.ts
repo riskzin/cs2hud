@@ -20,7 +20,7 @@ import {
   type WorldGrenade,
   type WorldGrenadeType,
   type WorldPosition,
-} from '@cs2-hud/shared';
+} from '@chudhud/shared';
 import {
   calibrationFor,
   inferBombSite,

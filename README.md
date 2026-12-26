@@ -1,8 +1,11 @@
-# CS2 HUD
+# ChudHUD — CS2 HUD
 
-A clean, information-first Counter-Strike 2 spectator HUD for OBS and tournament
-production. It ships as a local graphics package: a GSI receiver, a control
-plane, and overlay routes for broadcast.
+**ChudHUD** is a clean, information-first **CS2 HUD** for OBS and tournament
+production: a Counter-Strike 2 spectator HUD that ships as a local graphics
+package with a GSI receiver, a control plane, and overlay routes for broadcast.
+
+> Looking for the CS2 HUD repo? ChudHUD is the same project (formerly `cs2-hud`).
+> Search terms: ChudHUD, CS2 HUD, Counter-Strike 2 HUD, CS2 spectator HUD, CS2 GSI overlay.
 
 - GSI receiver with validation, normalization, WebSocket broadcast and restart
   recovery
@@ -41,7 +44,9 @@ Open:
 The server runs on `http://127.0.0.1:31982`; Vite proxies `/api` and `/ws` to it.
 
 The HUD starts on **mock data** and automatically switches to live GSI on the
-first valid packet. Set `MOCK=0` to start with no mock data:
+first valid packet. Control-room overrides and local assets apply to mock data
+too, so you can design without CS2 running. Set `MOCK=0` to start with no mock
+data:
 
 ```powershell
 $env:MOCK = "0"; npm run dev
@@ -169,11 +174,14 @@ curl -X DELETE http://127.0.0.1:31982/api/match
 
 PUT replaces, PATCH deep-merges (teams and roster entries merge per key),
 DELETE clears. Unknown keys are rejected with HTTP 400. Players marked
-`coach` or `observer` are hidden from the strips and team totals.
+`coach` or `observer` are hidden from the strips and team totals. Overrides are
+written to disk even before the first GSI packet arrives, so a pre-show setup
+survives a restart; on boot the saved snapshot and overrides are restored even
+when `MOCK` is on.
 
 ## CS2 Game State Integration
 
-1. Copy `gamestate_integration_myhud.cfg` into:
+1. Copy `gamestate_integration_chudhud.cfg` into:
 
    ```text
    <Steam>\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg\
@@ -186,24 +194,29 @@ DELETE clears. Unknown keys are rejected with HTTP 400. Players marked
 The HUD needs spectator/demo data for the full 10-player view. A normal live
 game only exposes the local player.
 
+> Renamed from the old `gamestate_integration_myhud.cfg`: if you copied that file
+> into CS2 before, remove it and use the new config so GSI is not sent twice.
+
 ## Identity toggles
 
-Player photos and team logos are independent and **off by default**:
+Row portraits and team logos appear whenever the current data has an asset for
+them (control-plane, local manifest, or cached Steam avatar) and collapse
+completely when missing. URL flags control the extras:
 
 | URL parameter | Effect |
 | --- | --- |
-| `photos=manual` | Player photos supplied through `/api/match` (`players[id].photo`) |
-| `photos=steam` | Steam profile avatars, synced and cached server-side |
-| `photos=1` | Alias for `photos=manual` |
-| `cams=1` | Player webcam/feed URLs from `/api/match` (`players[id].cam`) |
+| `photos=manual` | Enable the large focus-bar portrait from control-plane/manifest photos (`photos=1` is an alias) |
+| `photos=steam` | Enable the large focus-bar portrait using synced Steam avatars (also enables it) |
+| `cams=1` | Show the player webcam/feed URL from `/api/match` (`players[id].cam`) in the focus bar |
 | `logos=0` | Hide team logos; logos auto-show when a team has one |
 | `flags=1` | Show country codes |
 | `realnames=1` | Show real names next to nicknames |
 | `bg=1` | Add a preview background; omit for OBS transparency |
 
 Photos and cams feed the large focus-bar portrait; rows and the focus bar only
-render an avatar when a picture exists, so nothing is reserved otherwise. Manual
-photos win over Steam ones.
+render an avatar when a picture exists, so nothing is reserved otherwise. The
+server picks one image per player with the usual precedence (control-plane
+override > manifest > Steam cache), so manual photos win over Steam ones.
 `cam` accepts any image or MJPEG URL, so an OBS virtual-cam snapshot or a still
 can be used.
 
@@ -259,6 +272,14 @@ control. Remaining work is hardening and packaging rather than new surfaces:
 - Clear art and photo licensing before redistributing a build.
 - Packaging/installer and auto-copy of the GSI config are not done; the config
   is copied by hand.
+
+## Security notes
+
+The server binds `127.0.0.1` by default. While bound to loopback it rejects
+requests whose `Host` or `Origin` header is not loopback (`localhost`,
+`127.0.0.1`, `::1`), which blocks DNS-rebinding pages from reaching the control
+plane. Setting `HOST=0.0.0.0` exposes the API on the LAN with no
+authentication — only do that on a trusted network.
 
 ## License
 

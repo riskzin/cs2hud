@@ -1,5 +1,5 @@
 import { memo, type CSSProperties } from 'react';
-import type { PlayerState, TeamState } from '@cs2-hud/shared';
+import type { PlayerState, TeamState } from '@chudhud/shared';
 import { PlayerAvatar } from '@/components/Avatar';
 import { ArmorIcon, SkullIcon } from '@/components/icons';
 import { WeaponIcon } from '@/components/WeaponIcon';

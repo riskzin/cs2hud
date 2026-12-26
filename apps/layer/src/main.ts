@@ -30,11 +30,11 @@ function hasFlag(name: string): boolean {
 if (mode === 'control') {
   // Separate userData so the control window and the layer can run together
   // despite Electron's single-instance lock.
-  app.setName('cs2-hud-control');
-  app.setPath('userData', path.join(app.getPath('appData'), 'cs2-hud-control'));
+  app.setName('chudhud-control');
+  app.setPath('userData', path.join(app.getPath('appData'), 'chudhud-control'));
 } else {
-  app.setName('cs2-hud-layer');
-  app.setPath('userData', path.join(app.getPath('appData'), 'cs2-hud-layer'));
+  app.setName('chudhud-layer');
+  app.setPath('userData', path.join(app.getPath('appData'), 'chudhud-layer'));
 }
 
 const server = flagValue('server') ?? process.env.HUD_SERVER ?? DEFAULT_SERVER;
@@ -80,7 +80,7 @@ function createLayer(): BrowserWindow {
     skipTaskbar: true,
     focusable: false,
     alwaysOnTop: true,
-    title: 'CS2 HUD layer',
+    title: 'ChudHUD layer',
     webPreferences: {
       backgroundThrottling: false,
       contextIsolation: true,
@@ -122,7 +122,7 @@ function createControl(): BrowserWindow {
     minHeight: 560,
     backgroundColor: '#0b0f14',
     autoHideMenuBar: true,
-    title: 'CS2 HUD control',
+    title: 'ChudHUD control',
     webPreferences: {
       backgroundThrottling: false,
       contextIsolation: true,

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { HudState, TeamState } from '@cs2-hud/shared';
+import type { HudState, TeamState } from '@chudhud/shared';
 import { BombIcon, DefuseIcon, SkullIcon } from '@/components/icons';
 import { readableInk, teamSurface } from '@/lib/color';
 
