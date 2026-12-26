@@ -109,3 +109,58 @@ export function resolveAutoScene(
   if (config.enabled === false) return null;
   return config.scenes?.[event] ?? null;
 }
+
+/** Map-scene names of the reference OBS scene collection (dock order). */
+export const DEFAULT_MAP_SCENES = ['03 Map 1', '04 Map 2', '05 Map 3'] as const;
+
+/** Scene-template presets from docs/obs/chudhud-scenes.json. */
+export const PRESET_SCENES: Readonly<Record<string, string>> = {
+  'pre-show': '01 Pre-show',
+  veto: '02 Draft + Veto',
+  map: '{map}',
+  timeout: '06 Timeout',
+  'map-break': '07 Map Break',
+  'post-match': '08 Post-match',
+  radar: '09 Radar',
+  desk: '10 Desk + Lower Third',
+};
+
+export interface ResolvedSceneTarget {
+  scene: string;
+  /** Preset id when the target was `preset:<id>`, otherwise null. */
+  preset: string | null;
+}
+
+/**
+ * Resolve an auto-scene target: a literal OBS scene name, `{map}` or
+ * `preset:<id>` (using the scene-template presets and match.mapNumber).
+ */
+export function resolveSceneTarget(
+  value: string,
+  mapNumber: number,
+  mapScenes: readonly string[] = DEFAULT_MAP_SCENES,
+): ResolvedSceneTarget | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const variants =
+    mapScenes.length > 0 ? mapScenes : [...DEFAULT_MAP_SCENES];
+  const resolveTemplate = (
+    template: string,
+    preset: string | null,
+  ): ResolvedSceneTarget => {
+    if (template !== '{map}') return { scene: template, preset };
+    const numeric = Number.isFinite(mapNumber) ? Math.trunc(mapNumber) : 1;
+    const index = Math.min(Math.max(numeric, 1), variants.length) - 1;
+    return { scene: variants[index], preset };
+  };
+
+  if (trimmed.startsWith('preset:')) {
+    const id = trimmed.slice('preset:'.length).trim();
+    const template = PRESET_SCENES[id];
+    if (!template) return null;
+    return resolveTemplate(template, id);
+  }
+
+  return resolveTemplate(trimmed, null);
+}

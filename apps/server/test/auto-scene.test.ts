@@ -5,6 +5,7 @@ import {
   autoSceneConfigSchema,
   autoSceneEvent,
   resolveAutoScene,
+  resolveSceneTarget,
 } from '../src/auto-scene';
 
 function makeState(
@@ -109,5 +110,53 @@ describe('auto-scene config', () => {
       false,
     );
     assert.equal(autoSceneConfigSchema.safeParse({ scenes: { live: 'Live' } }).success, true);
+  });
+});
+
+describe('resolveSceneTarget', () => {
+  it('passes literal OBS scene names through', () => {
+    assert.deepEqual(resolveSceneTarget('06 Timeout', 1), {
+      scene: '06 Timeout',
+      preset: null,
+    });
+  });
+
+  it('resolves {map} and preset:map from the map number with clamping', () => {
+    assert.deepEqual(resolveSceneTarget('{map}', 1), {
+      scene: '03 Map 1',
+      preset: null,
+    });
+    assert.deepEqual(resolveSceneTarget('preset:map', 2), {
+      scene: '04 Map 2',
+      preset: 'map',
+    });
+    assert.equal(resolveSceneTarget('preset:map', 3)?.scene, '05 Map 3');
+    assert.equal(resolveSceneTarget('preset:map', 9)?.scene, '05 Map 3');
+    assert.equal(resolveSceneTarget('preset:map', 0)?.scene, '03 Map 1');
+    assert.equal(resolveSceneTarget('preset:timeout', 1)?.scene, '06 Timeout');
+    assert.equal(resolveSceneTarget('preset:timeout', 1)?.preset, 'timeout');
+    assert.equal(
+      resolveSceneTarget('preset:post-match', 3)?.scene,
+      '08 Post-match',
+    );
+    assert.equal(resolveSceneTarget('preset:map-break', 2)?.scene, '07 Map Break');
+  });
+
+  it('returns null for unknown presets or empty values', () => {
+    assert.equal(resolveSceneTarget('preset:nope', 1), null);
+    assert.equal(resolveSceneTarget('preset:', 1), null);
+    assert.equal(resolveSceneTarget('   ', 1), null);
+    assert.equal(resolveSceneTarget('', 1), null);
+  });
+
+  it('accepts custom map scene names', () => {
+    assert.equal(
+      resolveSceneTarget('preset:map', 2, ['Map A', 'Map B'])?.scene,
+      'Map B',
+    );
+    assert.equal(
+      resolveSceneTarget('preset:map', 5, ['Map A', 'Map B'])?.scene,
+      'Map B',
+    );
   });
 });

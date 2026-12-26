@@ -23,12 +23,18 @@ export const triggerSchema = z
     action: z.enum([
       'refresh',
       'scene',
+      'item',
+      'input-refresh',
       'observer-step',
       'observer-focus',
       'assets-reload',
       'gsi-install',
     ]),
     scene: z.string().min(1).max(200).optional(),
+    sceneName: z.string().min(1).max(200).optional(),
+    sourceName: z.string().min(1).max(200).optional(),
+    enabled: z.boolean().optional(),
+    inputName: z.string().min(1).max(200).optional(),
     direction: z.enum(['next', 'prev']).optional(),
     steamId: z.string().min(1).max(64).optional(),
   })
@@ -39,6 +45,23 @@ export const triggerSchema = z
         code: 'custom',
         path: ['scene'],
         message: 'scene is required for scene triggers',
+      });
+    }
+    if (
+      value.action === 'item' &&
+      (!value.sceneName || !value.sourceName)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['sourceName'],
+        message: 'sceneName and sourceName are required for item triggers',
+      });
+    }
+    if (value.action === 'input-refresh' && !value.inputName) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['inputName'],
+        message: 'inputName is required for input-refresh triggers',
       });
     }
     if (

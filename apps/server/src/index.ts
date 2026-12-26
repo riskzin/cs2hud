@@ -9,7 +9,11 @@ import { GameStore } from './store';
 import { matchOverridesSchema } from './match';
 import { JsonStateRepository } from './persistence';
 import { SteamAvatars } from './steam';
-import { createObsClientFromEnv } from './obs';
+import {
+  ObsRequestError,
+  createObsClientFromEnv,
+  type ObsStatus,
+} from './obs';
 import { AssetLibrary } from './assets';
 import {
   AutoObserver,
@@ -19,7 +23,9 @@ import {
   autoSceneConfigSchema,
   autoSceneEvent,
   resolveAutoScene,
+  resolveSceneTarget,
   type AutoSceneConfig,
+  type AutoSceneEvent,
 } from './auto-scene';
 import {
   GSI_CONFIG_FILENAME,
@@ -244,6 +250,35 @@ async function runTrigger(
       await obs.setScene(trigger.scene ?? '');
       return { scene: trigger.scene, obs: obs.status() };
     }
+    case 'item': {
+      if (!obs) {
+        throw new HttpError(503, 'OBS control is disabled (OBS_WS_URL=off)');
+      }
+      const sceneName = trigger.sceneName ?? '';
+      const sourceName = trigger.sourceName ?? '';
+      let enabled = trigger.enabled;
+      if (enabled === undefined) {
+        // Toggle semantics when no explicit state is configured.
+        const items = await obs.getSceneItems(sceneName);
+        const current = items.find((item) => item.sourceName === sourceName);
+        if (!current) {
+          throw new HttpError(
+            404,
+            `Scene item "${sourceName}" was not found in scene "${sceneName}"`,
+          );
+        }
+        enabled = !current.enabled;
+      }
+      const item = await obs.setSceneItemEnabled(sceneName, sourceName, enabled);
+      return { item, state: { on: item.enabled }, obs: obs.status() };
+    }
+    case 'input-refresh': {
+      if (!obs) {
+        throw new HttpError(503, 'OBS control is disabled (OBS_WS_URL=off)');
+      }
+      await obs.refreshInput(trigger.inputName ?? '');
+      return { inputName: trigger.inputName, refreshed: true };
+    }
     case 'observer-step': {
       if (!cs2Console) {
         throw new HttpError(
@@ -283,38 +318,71 @@ async function runTrigger(
   }
 }
 
+interface AutoSceneLast {
+  at: number;
+  event: AutoSceneEvent;
+  target: string;
+  scene: string;
+  preset: string | null;
+}
+
 let autoScene: AutoSceneConfig = {};
 let autoSceneLastState: HudState | null = null;
-let autoSceneSwitchInFlight = false;
 let autoSceneLastSwitchAt = 0;
+let autoSceneLast: AutoSceneLast | null = null;
+let autoSceneWarning: string | null = null;
 
 async function evaluateAutoScene(current: HudState): Promise<void> {
   const previous = autoSceneLastState;
   autoSceneLastState = current;
 
+  // Never drive OBS from mock/dev data or across the mock -> GSI boundary.
+  if (!previous || current.source === 'mock' || previous.source === 'mock') {
+    return;
+  }
+
   const event = autoSceneEvent(previous, current);
   if (!event) return;
 
-  const scene = resolveAutoScene(autoScene, event);
-  if (!scene || !obs) return;
+  const target = resolveAutoScene(autoScene, event);
+  if (!target || !obs) return;
   if (!obs.status().connected) return;
-  if (autoSceneSwitchInFlight) return;
 
-  const minInterval = autoScene.minIntervalMs ?? 1000;
-  if (Date.now() - autoSceneLastSwitchAt < minInterval) return;
+  const resolved = resolveSceneTarget(target, current.match.mapNumber);
+  if (!resolved) {
+    autoSceneWarning = `Unknown preset target: ${target}`;
+    console.warn(`[auto-scene] ${autoSceneWarning}`);
+    return;
+  }
+  const status = obs.status();
+  if (status.scenes.length > 0 && !status.scenes.includes(resolved.scene)) {
+    autoSceneWarning = `Scene "${resolved.scene}" (from ${target}) is not in OBS`;
+    return;
+  }
+  if (Date.now() - autoSceneLastSwitchAt < (autoScene.minIntervalMs ?? 1000)) {
+    return;
+  }
 
-  autoSceneSwitchInFlight = true;
   try {
-    await obs.setScene(scene);
+    await obs.setScene(resolved.scene);
     autoSceneLastSwitchAt = Date.now();
-    console.log(`[auto-scene] ${event} -> ${scene}`);
-  } catch (error) {
-    console.warn(
-      '[auto-scene] switch failed:',
-      error instanceof Error ? error.message : error,
+    autoSceneWarning = null;
+    autoSceneLast = {
+      at: autoSceneLastSwitchAt,
+      event,
+      target,
+      scene: resolved.scene,
+      preset: resolved.preset,
+    };
+    console.log(
+      `[auto-scene] ${event} -> ${resolved.scene}${
+        resolved.preset ? ` (preset:${resolved.preset})` : ''
+      }`,
     );
-  } finally {
-    autoSceneSwitchInFlight = false;
+  } catch (error) {
+    autoSceneWarning =
+      error instanceof Error ? error.message : 'OBS scene switch failed';
+    console.warn('[auto-scene] switch failed:', autoSceneWarning);
   }
 }
 
@@ -365,17 +433,72 @@ app.post('/api/refresh', (_req, res) => {
  * Scenes come from OBS, so the control room always lists the real collection.
  * ------------------------------------------------------------------ */
 
-const OFFLINE_OBS = {
+const OFFLINE_OBS: ObsStatus = {
   configured: false,
   connected: false,
   url: 'off',
-  scenes: [] as string[],
-  currentScene: null as string | null,
-  error: null as string | null,
+  scenes: [],
+  currentScene: null,
+  previewScene: null,
+  studioMode: false,
+  sceneItems: {},
+  inputs: [],
+  obsStudioVersion: null,
+  obsWebSocketVersion: null,
+  negotiatedRpcVersion: null,
+  error: null,
+  errorCode: null,
 };
 
+function obsErrorResponse(error: unknown): {
+  status: number;
+  body: Record<string, unknown>;
+} {
+  const status = obs?.status() ?? OFFLINE_OBS;
+  if (error instanceof ObsRequestError) {
+    const http =
+      error.code === 600
+        ? 404
+        : error.code >= 500 && error.code <= 506
+          ? 409
+          : error.code === 207
+            ? 503
+            : error.code === 204
+              ? 501
+              : 502;
+    return {
+      status: http,
+      body: {
+        ok: false,
+        error: error.message,
+        obsCode: error.code,
+        ...(error.code === 207 ? { retry: true } : {}),
+        obs: status,
+      },
+    };
+  }
+  return {
+    status: 503,
+    body: {
+      ok: false,
+      error: error instanceof Error ? error.message : 'Could not reach OBS',
+      obs: status,
+    },
+  };
+}
+
+const autoSceneStatus = () => ({
+  config: autoScene,
+  lastAutoScene: autoSceneLast,
+  warning: autoSceneWarning,
+});
+
 app.get('/api/production', (_req, res) => {
-  res.json({ ok: true, obs: obs ? obs.status() : OFFLINE_OBS });
+  res.json({
+    ok: true,
+    obs: obs ? obs.status() : OFFLINE_OBS,
+    autoScene: autoSceneStatus(),
+  });
 });
 
 app.post('/api/production/scene', async (req, res) => {
@@ -400,11 +523,85 @@ app.post('/api/production/scene', async (req, res) => {
     await obs.setScene(scene);
     res.json({ ok: true, obs: obs.status() });
   } catch (error) {
+    const mapped = obsErrorResponse(error);
+    res.status(mapped.status).json(mapped.body);
+  }
+});
+
+app.get('/api/production/scene-items', async (req, res) => {
+  if (!obs) {
     res.status(503).json({
       ok: false,
-      error: error instanceof Error ? error.message : 'Scene switch failed',
-      obs: obs.status(),
+      error: 'OBS control is disabled (OBS_WS_URL=off)',
+      obs: OFFLINE_OBS,
     });
+    return;
+  }
+  const scene = typeof req.query.scene === 'string' ? req.query.scene.trim() : '';
+  if (!scene) {
+    res.status(400).json({ ok: false, error: 'scene query parameter is required' });
+    return;
+  }
+  try {
+    const sceneItems = await obs.getSceneItems(scene);
+    res.json({ ok: true, scene, sceneItems, obs: obs.status() });
+  } catch (error) {
+    const mapped = obsErrorResponse(error);
+    res.status(mapped.status).json(mapped.body);
+  }
+});
+
+app.post('/api/production/item', async (req, res) => {
+  if (!obs) {
+    res.status(503).json({
+      ok: false,
+      error: 'OBS control is disabled (OBS_WS_URL=off)',
+      obs: OFFLINE_OBS,
+    });
+    return;
+  }
+  const sceneName =
+    typeof req.body?.sceneName === 'string' ? req.body.sceneName.trim() : '';
+  const sourceName =
+    typeof req.body?.sourceName === 'string' ? req.body.sourceName.trim() : '';
+  const enabled = req.body?.enabled;
+  if (!sceneName || !sourceName || typeof enabled !== 'boolean') {
+    res.status(400).json({
+      ok: false,
+      error: 'sceneName, sourceName (strings) and enabled (boolean) are required',
+    });
+    return;
+  }
+  try {
+    const item = await obs.setSceneItemEnabled(sceneName, sourceName, enabled);
+    res.json({ ok: true, item, obs: obs.status() });
+  } catch (error) {
+    const mapped = obsErrorResponse(error);
+    res.status(mapped.status).json(mapped.body);
+  }
+});
+
+app.post('/api/production/input/refresh', async (req, res) => {
+  if (!obs) {
+    res.status(503).json({
+      ok: false,
+      error: 'OBS control is disabled (OBS_WS_URL=off)',
+      obs: OFFLINE_OBS,
+    });
+    return;
+  }
+  const inputName =
+    typeof req.body?.inputName === 'string' ? req.body.inputName.trim() : '';
+  if (!inputName) {
+    res.status(400).json({ ok: false, error: 'inputName is required' });
+    return;
+  }
+  try {
+    await obs.refreshInput(inputName);
+    res.json({ ok: true, inputName, obs: obs.status() });
+  } catch (error) {
+    const mapped = obsErrorResponse(error);
+    res.status(mapped.status).json(mapped.body);
   }
 });
 
@@ -729,6 +926,14 @@ app.post('/api/trigger/:id', async (req, res) => {
       ...result,
     });
   } catch (error) {
+    if (error instanceof ObsRequestError) {
+      const mapped = obsErrorResponse(error);
+      res.status(mapped.status).json({
+        ...mapped.body,
+        id: req.params.id,
+      });
+      return;
+    }
     const status = error instanceof HttpError ? error.status : 500;
     res.status(status).json({
       ok: false,
@@ -742,7 +947,13 @@ app.post('/api/trigger/:id', async (req, res) => {
  * ------------------------------------------------------------------ */
 
 app.get('/api/production/auto-scene', (_req, res) => {
-  res.json({ ok: true, file: autoSceneFile, config: autoScene });
+  res.json({
+    ok: true,
+    file: autoSceneFile,
+    config: autoScene,
+    lastAutoScene: autoSceneLast,
+    warning: autoSceneWarning,
+  });
 });
 
 app.put('/api/production/auto-scene', async (req, res) => {
@@ -760,7 +971,12 @@ app.put('/api/production/auto-scene', async (req, res) => {
     await mkdir(path.dirname(autoSceneFile), { recursive: true });
     await writeFile(autoSceneFile, JSON.stringify(parsed.data, null, 2), 'utf8');
     autoScene = parsed.data;
-    res.json({ ok: true, file: autoSceneFile, config: autoScene });
+    res.json({
+      ok: true,
+      file: autoSceneFile,
+      config: autoScene,
+      lastAutoScene: autoSceneLast,
+    });
   } catch (error) {
     res.status(500).json({
       ok: false,

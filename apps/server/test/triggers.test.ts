@@ -117,4 +117,60 @@ describe('trigger definitions', () => {
       /does not match the schema/,
     );
   });
+
+  it('accepts OBS item and input-refresh triggers with required fields', async () => {
+    const file = tempFile(
+      JSON.stringify({
+        triggers: {
+          'lower-third-toggle': {
+            label: 'Toggle lower third',
+            action: 'item',
+            sceneName: '03 Map 1',
+            sourceName: 'CG - Lower Third',
+          },
+          'lower-third-on': {
+            action: 'item',
+            sceneName: '03 Map 1',
+            sourceName: 'CG - Lower Third',
+            enabled: true,
+          },
+          'refresh-hud': {
+            action: 'input-refresh',
+            inputName: 'CG - Live HUD',
+          },
+        },
+      }),
+    );
+    const entries = await loadTriggers(file);
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    assert.equal(byId.get('lower-third-toggle')?.action, 'item');
+    assert.equal(byId.get('lower-third-toggle')?.enabled, undefined);
+    assert.equal(byId.get('lower-third-on')?.enabled, true);
+    assert.equal(byId.get('refresh-hud')?.inputName, 'CG - Live HUD');
+
+    await assert.rejects(
+      () =>
+        loadTriggers(
+          tempFile(
+            JSON.stringify({
+              triggers: {
+                bad: { action: 'item', sceneName: '03 Map 1' },
+              },
+            }),
+          ),
+        ),
+      /sceneName and sourceName are required/,
+    );
+    await assert.rejects(
+      () =>
+        loadTriggers(
+          tempFile(
+            JSON.stringify({
+              triggers: { bad: { action: 'input-refresh' } },
+            }),
+          ),
+        ),
+      /inputName is required/,
+    );
+  });
 });
