@@ -6,8 +6,11 @@ import { calibrationFor, radarPoint, type Vec3 } from './maps';
  * game interpolates. drweissbrot/cs-hud solves this by averaging the last
  * handful of positions before projecting them onto the radar, so we do the
  * same. A teleport (>128 units in one packet) clears the history.
+ *
+ * Five samples (~0.5s at GSI's 10 Hz) keeps jitter down without the half-second
+ * trail an eight-sample window added on top of the overlay interpolation.
  */
-const WINDOW = 8;
+const WINDOW = 5;
 const TELEPORT_DISTANCE = 128;
 
 function distance(a: Vec3, b: Vec3): number {

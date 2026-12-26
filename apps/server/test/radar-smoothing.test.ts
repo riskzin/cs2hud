@@ -80,10 +80,10 @@ describe('RadarSmoother', () => {
     smoother.smooth(state);
 
     assert.ok(calibration);
-    // last 8 samples are 140..210, average 175
+    // WINDOW=5: the last 5 samples are 170..210, average 190
     assert.deepEqual(
       state.teams.a.players[0].radar,
-      radarPoint(calibration, { x: 175, y: 0, z: 0 }),
+      radarPoint(calibration, { x: 190, y: 0, z: 0 }),
     );
   });
 

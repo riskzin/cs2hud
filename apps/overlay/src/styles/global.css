@@ -740,51 +740,105 @@ a {
     calc(var(--y) * var(--radar-size)),
     0
   );
-  transition: transform 0.15s linear;
+  transition: transform 0.18s linear;
   pointer-events: none;
 }
 
-/* Settled smoke: a soft cloud silhouette, small enough to read as cover. */
+/* Settled smoke: layered puffs inside a soft ringed area, sized to read as
+   cover at 1080p without hiding the map underneath. */
 .radar-smoke {
-  width: 30px;
-  height: 30px;
-  margin: -15px 0 0 -15px;
-  background: rgba(226, 232, 240, 0.62);
-  -webkit-mask: url(/icons/smoke-cloud.svg) center / contain no-repeat;
-  mask: url(/icons/smoke-cloud.svg) center / contain no-repeat;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
-  opacity: 0.9;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #eef4fb;
+  box-shadow:
+    /* billowing cloud lobes */
+    7px -4px 0 2px rgba(238, 244, 251, 0.92),
+    -7px -3px 0 1px rgba(214, 226, 239, 0.9),
+    3px 6px 0 2px rgba(222, 232, 244, 0.88),
+    -5px 5px 0 1px rgba(238, 244, 251, 0.86),
+    /* translucent smoke-area disc + rim, drawn behind the puffs */
+    0 0 0 9px rgba(148, 163, 184, 0.24),
+    0 0 0 10px rgba(226, 232, 240, 0.34);
+  filter: blur(0.5px) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+  opacity: 0.94;
 }
 
 /* In-flight utility: the grenade's own silhouette in a team-ringed chip. */
 .radar-nade {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  margin: -9px 0 0 -9px;
-  border: 1px solid color-mix(in srgb, var(--team, #9fb3c8) 70%, transparent);
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border: 1px solid color-mix(in srgb, var(--team, #9fb3c8) 80%, transparent);
   border-radius: 50%;
-  background: rgba(3, 7, 12, 0.78);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  background: rgba(3, 7, 12, 0.82);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.45),
+    0 2px 5px rgba(0, 0, 0, 0.6);
 }
 
 .radar-nade i {
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   background: #e8eef7;
   -webkit-mask: var(--icon) center / contain no-repeat;
   mask: var(--icon) center / contain no-repeat;
 }
 
-.radar-flame {
-  width: 8px;
-  height: 8px;
-  margin: -4px 0 0 -4px;
+/* Burning area (molotov / incendiary): a soft glow ellipse under embers. */
+.radar-fire {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--w) * var(--radar-size));
+  height: calc(var(--h) * var(--radar-size));
   border-radius: 50%;
-  background: #ff6b35;
-  box-shadow: 0 0 6px rgba(255, 107, 53, 0.9);
-  opacity: 0.9;
+  background: radial-gradient(
+    ellipse at 50% 52%,
+    rgba(255, 214, 102, 0.42) 0%,
+    rgba(255, 138, 42, 0.34) 34%,
+    rgba(226, 74, 28, 0.22) 58%,
+    rgba(180, 40, 18, 0.06) 74%,
+    transparent 82%
+  );
+  box-shadow: 0 0 16px rgba(255, 120, 40, 0.28);
+  transform: translate3d(
+      calc(var(--x) * var(--radar-size)),
+      calc(var(--y) * var(--radar-size)),
+      0
+    )
+    translate(-50%, -50%);
+  animation: fire-flicker 0.9s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+/* Individual flame points: hot-cored embers with varied sizes. */
+.radar-flame {
+  --s: 1;
+  width: calc(6px * var(--s));
+  height: calc(6px * var(--s));
+  margin: calc(-3px * var(--s)) 0 0 calc(-3px * var(--s));
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #fff1bf 0%,
+    #ffc857 35%,
+    #ff7a2f 70%,
+    rgba(255, 96, 32, 0) 100%
+  );
+  opacity: 0.92;
+}
+
+@keyframes fire-flicker {
+  from {
+    opacity: 0.76;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes bomb-pulse {

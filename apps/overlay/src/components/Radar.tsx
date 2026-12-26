@@ -1,4 +1,5 @@
 import {
+  Fragment,
   memo,
   useEffect,
   useMemo,
@@ -51,6 +52,72 @@ const GRENADE_ICONS: Record<
   firebomb: { slug: 'molotov', label: 'Molotov / incendiary' },
 };
 
+/* Marker motion: the overlay renders at 60fps while GSI arrives ~10x/s.
+ * Each snapshot starts a segment timed to the measured packet interval and
+ * the last segment's velocity dead-reckons through late packets, so markers
+ * never finish early and sit still between packets. */
+const MARKER_RADAR_SIZE = 380;
+const TELEPORT_DISTANCE = 0.12;
+const MAX_EXTRAPOLATE_MS = 140;
+const MIN_SEGMENT_MS = 70;
+const MAX_SEGMENT_MS = 220;
+
+interface MarkerMotion {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  start: number;
+  duration: number;
+  /** Normalized radar units per millisecond, used after `duration` elapses. */
+  vx: number;
+  vy: number;
+}
+
+interface FireArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/* Slight size variation keeps a flame cluster from reading as a dot grid. */
+const FLAME_SCALES = [0.9, 1.35, 0.75, 1.1, 0.85, 1.25] as const;
+
+const FIRE_BOUNDS_PAD = 0.045;
+const FIRE_BOUNDS_MIN = 0.075;
+const FIRE_BOUNDS_MAX = 0.45;
+
+/** Bounding ellipse for an inferno's flame points, with padding and sane caps. */
+export function fireArea(flames: ReadonlyArray<{ x: number; y: number }>): FireArea | null {
+  if (flames.length === 0) return null;
+
+  let minX = flames[0].x;
+  let maxX = minX;
+  let minY = flames[0].y;
+  let maxY = minY;
+  for (let index = 1; index < flames.length; index += 1) {
+    const flame = flames[index];
+    if (flame.x < minX) minX = flame.x;
+    if (flame.x > maxX) maxX = flame.x;
+    if (flame.y < minY) minY = flame.y;
+    if (flame.y > maxY) maxY = flame.y;
+  }
+
+  return {
+    x: (minX + maxX) / 2,
+    y: (minY + maxY) / 2,
+    width: Math.min(
+      FIRE_BOUNDS_MAX,
+      Math.max(FIRE_BOUNDS_MIN, maxX - minX + FIRE_BOUNDS_PAD * 2),
+    ),
+    height: Math.min(
+      FIRE_BOUNDS_MAX,
+      Math.max(FIRE_BOUNDS_MIN, maxY - minY + FIRE_BOUNDS_PAD * 2),
+    ),
+  };
+}
+
 export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
   const entries = useMemo(
     () => [
@@ -70,16 +137,17 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
 
   const markerRefs = useRef(new Map<string, HTMLDivElement>());
   const currentPositions = useRef(new Map<string, { x: number; y: number }>());
-  const targetPositions = useRef(new Map<string, { x: number; y: number }>());
-  const markerAnimations = useRef(
-    new Map<
-      string,
-      { fromX: number; fromY: number; toX: number; toY: number; start: number }
-    >(),
-  );
+  const markerAnimations = useRef(new Map<string, MarkerMotion>());
   const headingRefs = useRef(new Map<string, HTMLSpanElement>());
   const currentAngles = useRef(new Map<string, number>());
   const targetAngles = useRef(new Map<string, number>());
+  const lastSnapshotAt = useRef(0);
+  const lastUpdatedAt = useRef(0);
+  const intervalRef = useRef(100);
+  const reducedMotion = useRef(
+    typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
   const [deadMarkers, setDeadMarkers] = useState<
     Array<{ id: string; team: TeamState; x: number; y: number }>
   >([]);
@@ -142,108 +210,133 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
     });
   }, [entries, state.round]);
 
-  // Feed the latest snapshot positions into the interpolation targets.
+  // Turn each snapshot into timed movement segments. Every live marker gets a
+  // fresh segment so an unchanged target also settles any dead-reckoned drift.
   useEffect(() => {
-    const targets = targetPositions.current;
-    const angles = targetAngles.current;
-    const active = new Set<string>();
     const now = performance.now();
+    if (state.updatedAt !== lastUpdatedAt.current) {
+      if (lastSnapshotAt.current > 0) {
+        const delta = now - lastSnapshotAt.current;
+        if (delta >= 25 && delta <= 1000) {
+          intervalRef.current = intervalRef.current * 0.7 + delta * 0.3;
+        }
+      }
+      lastSnapshotAt.current = now;
+      lastUpdatedAt.current = state.updatedAt;
+    }
+
+    const duration = reducedMotion.current
+      ? 0
+      : Math.min(
+          MAX_SEGMENT_MS,
+          Math.max(MIN_SEGMENT_MS, intervalRef.current),
+        );
+    const active = new Set<string>();
+
+    const startSegment = (id: string, x: number, y: number) => {
+      active.add(id);
+      const current = currentPositions.current.get(id) ?? { x, y };
+      const jump = Math.abs(x - current.x) + Math.abs(y - current.y);
+      const teleported = reducedMotion.current || jump > TELEPORT_DISTANCE;
+      const fromX = teleported ? x : current.x;
+      const fromY = teleported ? y : current.y;
+      markerAnimations.current.set(id, {
+        fromX,
+        fromY,
+        toX: x,
+        toY: y,
+        start: now,
+        duration,
+        vx: duration > 0 ? (x - fromX) / duration : 0,
+        vy: duration > 0 ? (y - fromY) / duration : 0,
+      });
+    };
 
     for (const { player } of entries) {
       // Dead markers are frozen separately; only live markers interpolate.
       if (!player.radar || !player.alive) continue;
-
-      const { x, y } = player.radar;
-      const previous = targets.get(player.steamId);
-      active.add(player.steamId);
-
-      if (!previous || previous.x !== x || previous.y !== y) {
-        const current = currentPositions.current.get(player.steamId) ?? {
-          x,
-          y,
-        };
-        const jump = Math.abs(x - current.x) + Math.abs(y - current.y);
-        markerAnimations.current.set(player.steamId, {
-          fromX: jump > 0.12 ? x : current.x,
-          fromY: jump > 0.12 ? y : current.y,
-          toX: x,
-          toY: y,
-          start: now,
-        });
-        targets.set(player.steamId, { x, y });
-      }
-
+      const id = player.steamId;
+      startSegment(id, player.radar.x, player.radar.y);
       if (player.radar.angle !== undefined) {
-        angles.set(player.steamId, player.radar.angle);
+        targetAngles.current.set(id, player.radar.angle);
       }
     }
 
     if (state.bomb.state === 'planted' && state.bomb.radar) {
-      targets.set('__bomb', {
-        x: state.bomb.radar.x,
-        y: state.bomb.radar.y,
-      });
-      active.add('__bomb');
+      startSegment('__bomb', state.bomb.radar.x, state.bomb.radar.y);
     }
 
-    for (const key of [...targets.keys()]) {
-      if (active.has(key)) continue;
-      targets.delete(key);
-      markerRefs.current.delete(key);
-      currentPositions.current.delete(key);
-      markerAnimations.current.delete(key);
+    for (const id of [...markerAnimations.current.keys()]) {
+      if (active.has(id)) continue;
+      markerAnimations.current.delete(id);
+      currentPositions.current.delete(id);
+      markerRefs.current.delete(id);
     }
 
-    for (const key of [...angles.keys()]) {
-      if (active.has(key)) continue;
-      angles.delete(key);
-      headingRefs.current.delete(key);
-      currentAngles.current.delete(key);
+    for (const id of new Set([
+      ...targetAngles.current.keys(),
+      ...currentAngles.current.keys(),
+    ])) {
+      if (active.has(id)) continue;
+      targetAngles.current.delete(id);
+      currentAngles.current.delete(id);
+      headingRefs.current.delete(id);
     }
-  }, [entries, state.bomb.state, state.bomb.radar]);
+  }, [entries, state.updatedAt, state.bomb.state, state.bomb.radar]);
 
-  // Move markers at a constant speed between packets on every animation frame.
+  // Drive markers and headings on every animation frame.
   useEffect(() => {
-    const radarSize = 380;
-    // With reduced motion, snap straight to the target instead of gliding.
-    const durationMs = window.matchMedia('(prefers-reduced-motion: reduce)')
-      .matches
-      ? 0
-      : 130;
     let frame = 0;
+    let lastFrame = performance.now();
 
-    const animate = () => {
-      const now = performance.now();
+    const animate = (time: number) => {
+      const dt = Math.min(64, Math.max(1, time - lastFrame));
+      lastFrame = time;
 
-      for (const [id, animation] of markerAnimations.current) {
-        const t =
-          durationMs === 0
-            ? 1
-            : Math.min(1, (now - animation.start) / durationMs);
-        const x = animation.fromX + (animation.toX - animation.fromX) * t;
-        const y = animation.fromY + (animation.toY - animation.fromY) * t;
+      for (const [id, motion] of markerAnimations.current) {
+        const elapsed = time - motion.start;
+        let x: number;
+        let y: number;
 
+        if (motion.duration <= 0) {
+          x = motion.toX;
+          y = motion.toY;
+        } else if (elapsed <= motion.duration) {
+          const t = Math.max(0, elapsed / motion.duration);
+          x = motion.fromX + (motion.toX - motion.fromX) * t;
+          y = motion.fromY + (motion.toY - motion.fromY) * t;
+        } else {
+          // Dead-reckon briefly through a late packet, then hold position.
+          const extra = Math.min(elapsed - motion.duration, MAX_EXTRAPOLATE_MS);
+          x = Math.min(1, Math.max(0, motion.toX + motion.vx * extra));
+          y = Math.min(1, Math.max(0, motion.toY + motion.vy * extra));
+        }
+
+        const previous = currentPositions.current.get(id);
+        if (previous && previous.x === x && previous.y === y) continue;
         currentPositions.current.set(id, { x, y });
         const element = markerRefs.current.get(id);
         if (element) {
-          element.style.transform = `translate3d(${x * radarSize}px, ${
-            y * radarSize
+          element.style.transform = `translate3d(${x * MARKER_RADAR_SIZE}px, ${
+            y * MARKER_RADAR_SIZE
           }px, 0)`;
         }
-        if (t >= 1) markerAnimations.current.delete(id);
       }
 
+      // Frame-rate independent heading easing; stop once converged.
+      const blend = reducedMotion.current
+        ? 1
+        : 1 - Math.exp(-dt / 55);
       for (const [id, target] of targetAngles.current) {
         const current = currentAngles.current.get(id) ?? target;
         const delta = ((target - current + 540) % 360) - 180;
         const next =
-          durationMs === 0 || Math.abs(delta) < 0.05
+          blend === 1 || Math.abs(delta) < 0.05
             ? target
-            : (current + delta * 0.25 + 360) % 360;
+            : (current + delta * blend + 360) % 360;
         currentAngles.current.set(id, next);
         const heading = headingRefs.current.get(id);
         if (heading) heading.style.transform = `rotate(${next}deg)`;
-        // Stop easing once converged; the next snapshot re-arms the target.
         if (next === target) targetAngles.current.delete(id);
       }
 
@@ -326,18 +419,37 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
             } as CSSProperties;
 
             if (grenade.type === 'inferno') {
-              return (grenade.flames ?? []).map((flame, index) => (
-                <span
-                  key={`${grenade.id}-flame-${index}`}
-                  className="radar-flame"
-                  style={
-                    {
-                      '--x': flame.x,
-                      '--y': flame.y,
-                    } as CSSProperties
-                  }
-                />
-              ));
+              const flames = grenade.flames ?? [];
+              const area = fireArea(flames);
+              if (!area) return null;
+              return (
+                <Fragment key={grenade.id}>
+                  <span
+                    className="radar-fire"
+                    style={
+                      {
+                        '--x': area.x,
+                        '--y': area.y,
+                        '--w': area.width,
+                        '--h': area.height,
+                      } as CSSProperties
+                    }
+                  />
+                  {flames.map((flame, index) => (
+                    <span
+                      key={`${grenade.id}-flame-${index}`}
+                      className="radar-flame"
+                      style={
+                        {
+                          '--x': flame.x,
+                          '--y': flame.y,
+                          '--s': FLAME_SCALES[index % FLAME_SCALES.length],
+                        } as CSSProperties
+                      }
+                    />
+                  ))}
+                </Fragment>
+              );
             }
 
             // A settled smoke is an area, not a projectile: draw a soft cloud.

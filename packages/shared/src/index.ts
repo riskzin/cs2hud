@@ -539,6 +539,17 @@ export function createMockState(): HudState {
   const auroraTotals = teamTotals(auroraPlayers);
   const vantaTotals = teamTotals(vantaPlayers);
 
+  // One settled smoke (B apps) and one burning molotov area so radar utility
+  // styling can be designed and reviewed without CS2 running.
+  const mockFlames = Array.from({ length: 16 }, (_, index) => {
+    const angle = index * 2.39996;
+    const radius = 0.038 * Math.sqrt((index + 1) / 16);
+    return {
+      x: 0.6 + Math.cos(angle) * radius,
+      y: 0.42 + Math.sin(angle) * radius * 0.85,
+    };
+  });
+
   return {
     source: 'mock',
     updatedAt: Date.now(),
@@ -596,6 +607,23 @@ export function createMockState(): HudState {
       radar: { x: 0.34, y: 0.6 },
     },
     roundHistory: [],
-    grenades: [],
+    grenades: [
+      {
+        id: 'mock-smoke',
+        type: 'smoke',
+        side: 'T',
+        inFlight: false,
+        x: 0.47,
+        y: 0.52,
+      },
+      {
+        id: 'mock-inferno',
+        type: 'inferno',
+        side: 'T',
+        x: 0.6,
+        y: 0.42,
+        flames: mockFlames,
+      },
+    ],
   };
 }
