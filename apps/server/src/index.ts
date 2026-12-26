@@ -12,6 +12,12 @@ import { SteamAvatars } from './steam';
 import { createObsClientFromEnv } from './obs';
 import { AssetLibrary } from './assets';
 import {
+  GSI_CONFIG_FILENAME,
+  buildGsiConfig,
+  findCs2CfgCandidates,
+  installGsiConfig,
+} from './gsi-install';
+import {
   isAllowedLocalRequest,
   isAuthorizedGsiToken,
   isLoopbackBind,
@@ -28,6 +34,7 @@ const PORT = Number(process.env.PORT ?? 31982);
 const HOST = process.env.HOST ?? '127.0.0.1';
 const MOCK = process.env.MOCK !== '0';
 const GSI_TOKEN = process.env.GSI_TOKEN;
+const GSI_URI = process.env.GSI_URI ?? `http://127.0.0.1:${PORT}/gsi`;
 
 const dataDir = fileURLToPath(new URL('../data', import.meta.url));
 const stateFile = process.env.STATE_FILE ?? path.join(dataDir, 'state.json');
@@ -334,6 +341,90 @@ app.get('/api/config', (_req, res) => {
       realNames: false,
     },
   });
+});
+
+/* ------------------------------------------------------------------ *
+ * GSI config helper
+ *
+ * Locates the CS2 `game/csgo/cfg` directory through Steam's library index
+ * and installs the generated config (active port + optional GSI_TOKEN) so
+ * operators do not have to copy the cfg by hand.
+ * ------------------------------------------------------------------ */
+
+function gsiInstallOptions() {
+  return {
+    uri: GSI_URI,
+    ...(GSI_TOKEN ? { token: GSI_TOKEN } : {}),
+  };
+}
+
+app.get('/api/gsi/config', async (_req, res) => {
+  try {
+    const cfg = await buildGsiConfig(gsiInstallOptions());
+    res.json({
+      ok: true,
+      filename: GSI_CONFIG_FILENAME,
+      uri: GSI_URI,
+      tokenRequired: Boolean(GSI_TOKEN),
+      cfg,
+    });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      error:
+        error instanceof Error ? error.message : 'Could not build GSI config',
+    });
+  }
+});
+
+app.get('/api/gsi/install', async (_req, res) => {
+  try {
+    const candidates = await findCs2CfgCandidates();
+    res.json({
+      ok: true,
+      filename: GSI_CONFIG_FILENAME,
+      uri: GSI_URI,
+      tokenRequired: Boolean(GSI_TOKEN),
+      candidates,
+    });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Could not locate a CS2 install',
+    });
+  }
+});
+
+app.post('/api/gsi/install', async (req, res) => {
+  const rawDir = req.body?.cfgDir;
+  if (rawDir !== undefined && typeof rawDir !== 'string') {
+    res.status(400).json({ ok: false, error: 'cfgDir must be a string' });
+    return;
+  }
+  const cfgDir = typeof rawDir === 'string' ? rawDir.trim() : undefined;
+  if (rawDir !== undefined && !cfgDir) {
+    res.status(400).json({ ok: false, error: 'cfgDir must not be empty' });
+    return;
+  }
+  if (cfgDir && cfgDir.length > 1000) {
+    res.status(400).json({ ok: false, error: 'cfgDir is too long' });
+    return;
+  }
+
+  try {
+    const cfg = await buildGsiConfig(gsiInstallOptions());
+    const result = await installGsiConfig(cfg, cfgDir ? { cfgDir } : {});
+    res.json({ ok: true, ...result });
+  } catch (error) {
+    res.status(400).json({
+      ok: false,
+      error:
+        error instanceof Error ? error.message : 'Could not install GSI config',
+    });
+  }
 });
 
 /* ------------------------------------------------------------------ *

@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, describe, it } from 'node:test';
+import {
+  GSI_CONFIG_FILENAME,
+  buildGsiConfig,
+  findCs2CfgCandidates,
+  gsiConfigFile,
+  installGsiConfig,
+  installGsiConfigInto,
+  parseLibraryFolders,
+  renderGsiConfig,
+} from '../src/gsi-install';
+
+const dirs: string[] = [];
+
+function tempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'chudhud-gsi-'));
+  dirs.push(dir);
+  return dir;
+}
+
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function samePath(a: string, b: string): boolean {
+  const left = path.resolve(a);
+  const right = path.resolve(b);
+  return process.platform === 'win32'
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right;
+}
+
+function fakeCs2CfgDir(library: string): string {
+  const cfgDir = path.join(
+    library,
+    'steamapps',
+    'common',
+    'Counter-Strike Global Offensive',
+    'game',
+    'csgo',
+    'cfg',
+  );
+  mkdirSync(cfgDir, { recursive: true });
+  return cfgDir;
+}
+
+function writeLibraryFolders(root: string, libraries: string[]): void {
+  mkdirSync(path.join(root, 'steamapps'), { recursive: true });
+  const entries = libraries
+    .map((library, index) => {
+      const escaped = library.replace(/\\/g, '\\\\');
+      return `\t"${index}"\n\t{\n\t\t"path"\t\t"${escaped}"\n\t}`;
+    })
+    .join('\n');
+  writeFileSync(
+    path.join(root, 'steamapps', 'libraryfolders.vdf'),
+    `"libraryfolders"\n{\n${entries}\n}\n`,
+  );
+}
+
+describe('GSI config rendering', () => {
+  const template = readFileSync(gsiConfigFile(), 'utf8');
+
+  it('ships the canonical template with round outcomes enabled', () => {
+    assert.match(template, /"uri"\s+"http:\/\/127\.0\.0\.1:31982\/gsi"/);
+    assert.match(template, /"map_round_wins"\s+"1"/);
+    assert.match(template, /"allplayers_position"\s+"1"/);
+  });
+
+  it('replaces the URI and inserts an auth token after the heartbeat', () => {
+    const rendered = renderGsiConfig(template, {
+      uri: 'http://127.0.0.1:4010/gsi',
+      token: 's3cret-token',
+    });
+    assert.match(rendered, /"uri"\s+"http:\/\/127\.0\.0\.1:4010\/gsi"/);
+    assert.match(rendered, /"auth"\s*\{/);
+    assert.match(rendered, /"token"\s+"s3cret-token"/);
+    assert.ok(
+      rendered.indexOf('"heartbeat"') < rendered.indexOf('"auth"'),
+      'auth block follows the heartbeat line',
+    );
+    assert.ok(rendered.indexOf('"auth"') < rendered.indexOf('"data"'));
+  });
+
+  it('omits the auth block when no token is configured', () => {
+    const plain = renderGsiConfig(template, {
+      uri: 'http://127.0.0.1:31982/gsi',
+    });
+    assert.ok(!/"auth"\s*\{/.test(plain));
+  });
+
+  it('updates an existing token instead of duplicating the auth block', () => {
+    const once = renderGsiConfig(template, {
+      uri: 'http://127.0.0.1:31982/gsi',
+      token: 'first',
+    });
+    const twice = renderGsiConfig(once, {
+      uri: 'http://127.0.0.1:31982/gsi',
+      token: 'second',
+    });
+    assert.equal((twice.match(/"token"/g) ?? []).length, 1);
+    assert.match(twice, /"token"\s+"second"/);
+    assert.ok(!twice.includes('first'));
+  });
+
+  it('builds the config from the repo template', async () => {
+    const cfg = await buildGsiConfig({
+      uri: 'http://127.0.0.1:32000/gsi',
+      token: 'abc',
+    });
+    assert.match(cfg, /"uri"\s+"http:\/\/127\.0\.0\.1:32000\/gsi"/);
+    assert.match(cfg, /"token"\s+"abc"/);
+  });
+});
+
+describe('Steam library detection', () => {
+  it('parses library paths from libraryfolders.vdf', () => {
+    const vdf = [
+      '"libraryfolders"',
+      '{',
+      '\t"0"',
+      '\t{',
+      '\t\t"path"\t\t"C:\\\\Program Files (x86)\\\\Steam"',
+      '\t\t"label"\t\t""',
+      '\t}',
+      '\t"1"',
+      '\t{',
+      '\t\t"path"\t\t"D:\\\\SteamLibrary"',
+      '\t}',
+      '\t"2"',
+      '\t{',
+      '\t\t"path"\t\t"C:\\\\Program Files (x86)\\\\Steam"',
+      '\t}',
+      '}',
+    ].join('\n');
+    assert.deepEqual(parseLibraryFolders(vdf), [
+      path.normalize('C:\\Program Files (x86)\\Steam'),
+      path.normalize('D:\\SteamLibrary'),
+    ]);
+  });
+
+  it('finds a CS2 cfg dir through a secondary Steam library', async () => {
+    const root = tempDir();
+    const library = tempDir();
+    const cfgDir = fakeCs2CfgDir(library);
+    writeLibraryFolders(root, [library]);
+
+    const candidates = await findCs2CfgCandidates({ steamRoots: [root] });
+    const found = candidates.find((candidate) => candidate.exists);
+    assert.ok(found, 'the library holding CS2 is reported');
+    assert.ok(samePath(found.cfgDir, cfgDir));
+    assert.ok(samePath(found.library, library));
+    assert.equal(found.installed, false);
+  });
+
+  it('reports non-existing candidates for Steam roots without CS2', async () => {
+    const root = tempDir();
+    const candidates = await findCs2CfgCandidates({ steamRoots: [root] });
+    assert.ok(candidates.length >= 1);
+    assert.ok(candidates.every((candidate) => candidate.exists === false));
+  });
+
+  it('accepts a custom cfg directory', async () => {
+    const cfgDir = tempDir();
+    const candidates = await findCs2CfgCandidates({
+      steamRoots: [],
+      customCfgDir: cfgDir,
+    });
+    assert.equal(candidates.length, 1);
+    assert.ok(samePath(candidates[0].cfgDir, cfgDir));
+    assert.equal(candidates[0].exists, true);
+    assert.equal(candidates[0].installed, false);
+  });
+});
+
+describe('GSI config installation', () => {
+  const content = renderGsiConfig(
+    readFileSync(gsiConfigFile(), 'utf8'),
+    { uri: 'http://127.0.0.1:31982/gsi' },
+  );
+
+  it('writes the config and is idempotent on repeat', async () => {
+    const cfgDir = tempDir();
+    const first = await installGsiConfigInto(cfgDir, content);
+    assert.equal(first.changed, true);
+    assert.equal(first.bytes, Buffer.byteLength(content, 'utf8'));
+    assert.ok(samePath(first.path, path.join(cfgDir, GSI_CONFIG_FILENAME)));
+    assert.equal(readFileSync(first.path, 'utf8'), content);
+
+    const second = await installGsiConfigInto(cfgDir, content);
+    assert.equal(second.changed, false);
+  });
+
+  it('reports a changed file when the content differs', async () => {
+    const cfgDir = tempDir();
+    await installGsiConfigInto(cfgDir, 'old content');
+    const updated = await installGsiConfigInto(cfgDir, content);
+    assert.equal(updated.changed, true);
+    assert.equal(readFileSync(updated.path, 'utf8'), content);
+  });
+
+  it('refuses a cfg directory that does not exist', async () => {
+    await assert.rejects(
+      () => installGsiConfigInto(path.join(tempDir(), 'missing'), content),
+      /does not exist/,
+    );
+  });
+
+  it('installs into a custom cfg dir and marks it installed', async () => {
+    const cfgDir = tempDir();
+    const result = await installGsiConfig(content, { cfgDir });
+    assert.equal(result.installed.length, 1);
+    assert.equal(result.installed[0].changed, true);
+    const after = await findCs2CfgCandidates({
+      steamRoots: [],
+      customCfgDir: cfgDir,
+    });
+    assert.equal(after[0].installed, true);
+  });
+
+  it('installs into every detected CS2 install', async () => {
+    const root = tempDir();
+    const libraryA = tempDir();
+    const libraryB = tempDir();
+    const cfgA = fakeCs2CfgDir(libraryA);
+    const cfgB = fakeCs2CfgDir(libraryB);
+    writeLibraryFolders(root, [libraryA, libraryB]);
+
+    const result = await installGsiConfig(content, { steamRoots: [root] });
+    assert.equal(result.installed.length, 2);
+    const paths = result.installed.map((entry) => path.resolve(entry.path));
+    for (const cfgDir of [cfgA, cfgB]) {
+      const target = path.resolve(cfgDir, GSI_CONFIG_FILENAME);
+      assert.ok(
+        paths.some((entry) =>
+          process.platform === 'win32'
+            ? entry.toLowerCase() === target.toLowerCase()
+            : entry === target,
+        ),
+      );
+    }
+  });
+
+  it('throws with a helpful message when no CS2 install is found', async () => {
+    const root = tempDir();
+    await assert.rejects(
+      () => installGsiConfig(content, { steamRoots: [root] }),
+      /Could not find a Counter-Strike 2 install/,
+    );
+    await assert.rejects(
+      () =>
+        installGsiConfig(content, {
+          cfgDir: path.join(root, 'not-here'),
+        }),
+      /does not exist/,
+    );
+  });
+});
