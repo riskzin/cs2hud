@@ -1,16 +1,22 @@
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
-import { gsiPayloadSchema } from '@chudhud/shared';
+import { gsiPayloadSchema, type HudState } from '@chudhud/shared';
 import { GameStore } from './store';
 import { matchOverridesSchema } from './match';
 import { JsonStateRepository } from './persistence';
 import { SteamAvatars } from './steam';
 import { createObsClientFromEnv } from './obs';
 import { AssetLibrary } from './assets';
+import {
+  autoSceneConfigSchema,
+  autoSceneEvent,
+  resolveAutoScene,
+  type AutoSceneConfig,
+} from './auto-scene';
 import {
   GSI_CONFIG_FILENAME,
   buildGsiConfig,
@@ -19,7 +25,9 @@ import {
 } from './gsi-install';
 import {
   isAllowedLocalRequest,
+  isAuthorizedControlToken,
   isAuthorizedGsiToken,
+  isLoopbackAddress,
   isLoopbackBind,
 } from './guard';
 import {
@@ -29,15 +37,20 @@ import {
   consoleConfigFromEnv,
   type ObserverStep,
 } from './telnet';
+import { loadTriggers, type TriggerDef } from './triggers';
 
 const PORT = Number(process.env.PORT ?? 31982);
 const HOST = process.env.HOST ?? '127.0.0.1';
 const MOCK = process.env.MOCK !== '0';
 const GSI_TOKEN = process.env.GSI_TOKEN;
 const GSI_URI = process.env.GSI_URI ?? `http://127.0.0.1:${PORT}/gsi`;
+const CONTROL_TOKEN = process.env.CONTROL_TOKEN;
 
 const dataDir = fileURLToPath(new URL('../data', import.meta.url));
 const stateFile = process.env.STATE_FILE ?? path.join(dataDir, 'state.json');
+const triggersFile = process.env.TRIGGERS_FILE ?? path.join(dataDir, 'triggers.json');
+const autoSceneFile =
+  process.env.AUTO_SCENE_FILE ?? path.join(dataDir, 'auto-scene.json');
 const assetsDir = process.env.ASSETS_DIR
   ? path.resolve(process.env.ASSETS_DIR)
   : fileURLToPath(new URL('../assets', import.meta.url));
@@ -81,6 +94,35 @@ app.use((req, res, next) => {
   next();
 });
 
+/*
+ * Optional LAN control token. Loopback clients are trusted implicitly; any
+ * other machine on the network must present CONTROL_TOKEN (x-control-token
+ * header or ?token= query) for mutating control-plane requests. Read-only
+ * routes stay open so remote OBS browser sources can render the overlay.
+ */
+app.use((req, res, next) => {
+  if (!CONTROL_TOKEN) return next();
+  if (req.path === '/gsi') return next();
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  if (isLoopbackAddress(req.socket.remoteAddress)) return next();
+
+  const header = req.headers['x-control-token'];
+  const query = req.query.token;
+  const presented = Array.isArray(header)
+    ? header[0]
+    : (header ?? (typeof query === 'string' ? query : undefined));
+  if (!isAuthorizedControlToken(presented, CONTROL_TOKEN)) {
+    res.status(401).json({
+      ok: false,
+      error: 'Control token required (x-control-token header or ?token=)',
+    });
+    return;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '2mb' }));
 
 let wss: WebSocketServer | undefined;
@@ -113,6 +155,111 @@ function broadcastRefresh(): number {
     }
   }
   return sent;
+}
+
+/* ------------------------------------------------------------------ *
+ * Shared trigger / auto-scene helpers
+ * ------------------------------------------------------------------ */
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function runTrigger(
+  trigger: TriggerDef,
+): Promise<Record<string, unknown>> {
+  switch (trigger.action) {
+    case 'refresh':
+      return { refreshed: broadcastRefresh() };
+    case 'assets-reload': {
+      const summary = await assets.reload();
+      store.setAssets(assets.getManifest());
+      return { summary };
+    }
+    case 'scene': {
+      if (!obs) {
+        throw new HttpError(503, 'OBS control is disabled (OBS_WS_URL=off)');
+      }
+      await obs.setScene(trigger.scene ?? '');
+      return { scene: trigger.scene, obs: obs.status() };
+    }
+    case 'observer-step': {
+      if (!cs2Console) {
+        throw new HttpError(
+          503,
+          'Observer control is disabled (CS2_CONSOLE=off)',
+        );
+      }
+      const command = buildObserverStepCommand(trigger.direction ?? 'next');
+      const output = await cs2Console.send(command);
+      return { command, output };
+    }
+    case 'observer-focus': {
+      if (!cs2Console) {
+        throw new HttpError(
+          503,
+          'Observer control is disabled (CS2_CONSOLE=off)',
+        );
+      }
+      const state = store.getState();
+      const player = state
+        ? [state.teams.a, state.teams.b]
+            .flatMap((team) => team.players)
+            .find((candidate) => candidate.steamId === trigger.steamId)
+        : undefined;
+      if (!player) throw new HttpError(404, 'Player is not in the roster');
+      const command = buildSpecPlayerCommand(player.name);
+      const output = await cs2Console.send(command);
+      return { command, player: player.name, output };
+    }
+    case 'gsi-install': {
+      const cfg = await buildGsiConfig(gsiInstallOptions());
+      const result = await installGsiConfig(cfg);
+      return { installed: result.installed };
+    }
+    default:
+      throw new HttpError(400, 'Unsupported trigger action');
+  }
+}
+
+let autoScene: AutoSceneConfig = {};
+let autoSceneLastState: HudState | null = null;
+let autoSceneSwitchInFlight = false;
+let autoSceneLastSwitchAt = 0;
+
+async function evaluateAutoScene(current: HudState): Promise<void> {
+  const previous = autoSceneLastState;
+  autoSceneLastState = current;
+
+  const event = autoSceneEvent(previous, current);
+  if (!event) return;
+
+  const scene = resolveAutoScene(autoScene, event);
+  if (!scene || !obs) return;
+  if (!obs.status().connected) return;
+  if (autoSceneSwitchInFlight) return;
+
+  const minInterval = autoScene.minIntervalMs ?? 1000;
+  if (Date.now() - autoSceneLastSwitchAt < minInterval) return;
+
+  autoSceneSwitchInFlight = true;
+  try {
+    await obs.setScene(scene);
+    autoSceneLastSwitchAt = Date.now();
+    console.log(`[auto-scene] ${event} -> ${scene}`);
+  } catch (error) {
+    console.warn(
+      '[auto-scene] switch failed:',
+      error instanceof Error ? error.message : error,
+    );
+  } finally {
+    autoSceneSwitchInFlight = false;
+  }
 }
 
 app.post('/gsi', (req, res) => {
@@ -428,6 +575,95 @@ app.post('/api/gsi/install', async (req, res) => {
 });
 
 /* ------------------------------------------------------------------ *
+ * Keyed HTTP triggers (Stream Deck / Companion / macros)
+ * ------------------------------------------------------------------ */
+
+app.get('/api/triggers', async (_req, res) => {
+  try {
+    const triggers = await loadTriggers(triggersFile);
+    res.json({ ok: true, file: triggersFile, triggers });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      error: error instanceof Error ? error.message : 'Could not load triggers',
+    });
+  }
+});
+
+app.post('/api/trigger/:id', async (req, res) => {
+  try {
+    const triggers = await loadTriggers(triggersFile);
+    const trigger = triggers.find((entry) => entry.id === req.params.id);
+    if (!trigger) {
+      res
+        .status(404)
+        .json({ ok: false, error: `Unknown trigger: ${req.params.id}` });
+      return;
+    }
+    const result = await runTrigger(trigger);
+    res.json({
+      ok: true,
+      id: trigger.id,
+      action: trigger.action,
+      label: trigger.label,
+      ...result,
+    });
+  } catch (error) {
+    const status = error instanceof HttpError ? error.status : 500;
+    res.status(status).json({
+      ok: false,
+      error: error instanceof Error ? error.message : 'Trigger failed',
+    });
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * Auto OBS scene switching
+ * ------------------------------------------------------------------ */
+
+app.get('/api/production/auto-scene', (_req, res) => {
+  res.json({ ok: true, file: autoSceneFile, config: autoScene });
+});
+
+app.put('/api/production/auto-scene', async (req, res) => {
+  const parsed = autoSceneConfigSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({
+      ok: false,
+      error: 'Invalid auto-scene config',
+      issues: parsed.error.issues,
+    });
+    return;
+  }
+
+  try {
+    await mkdir(path.dirname(autoSceneFile), { recursive: true });
+    await writeFile(autoSceneFile, JSON.stringify(parsed.data, null, 2), 'utf8');
+    autoScene = parsed.data;
+    res.json({ ok: true, file: autoSceneFile, config: autoScene });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Could not save auto-scene config',
+    });
+  }
+});
+
+app.delete('/api/production/auto-scene', async (_req, res) => {
+  autoScene = {};
+  try {
+    await mkdir(path.dirname(autoSceneFile), { recursive: true });
+    await writeFile(autoSceneFile, JSON.stringify({}, null, 2), 'utf8');
+  } catch {
+    // The in-memory config is cleared even if the file cannot be written.
+  }
+  res.json({ ok: true, file: autoSceneFile, config: autoScene });
+});
+
+/* ------------------------------------------------------------------ *
  * Match control plane
  *
  * PUT replaces the overrides, PATCH merges into them, DELETE clears them.
@@ -555,6 +791,9 @@ wss.on('connection', (socket) => {
 });
 
 store.on('state', broadcast);
+store.on('state', (state: HudState) => {
+  void evaluateAutoScene(state);
+});
 store.on('source', (source: string) => {
   console.log(`[chudhud] source changed to ${source}`);
 });
@@ -608,6 +847,13 @@ server.listen(PORT, HOST, () => {
     `  GSI auth: ${GSI_TOKEN ? 'token required (GSI_TOKEN)' : 'off (no GSI_TOKEN)'}`,
   );
   console.log(
+    `  Control token: ${
+      CONTROL_TOKEN
+        ? 'required for non-loopback writes (CONTROL_TOKEN)'
+        : 'off (loopback trusted)'
+    }`,
+  );
+  console.log(
     `  OBS:     ${
       obs
         ? `${process.env.OBS_WS_URL ?? 'ws://127.0.0.1:4455'} (scene control)`
@@ -653,4 +899,23 @@ void assets
       '[assets] could not load manifest:',
       error instanceof Error ? error.message : error,
     );
+  });
+
+void readFile(autoSceneFile, 'utf8')
+  .then((text) => {
+    const parsed = autoSceneConfigSchema.safeParse(JSON.parse(text));
+    if (!parsed.success) {
+      console.warn(`[auto-scene] ignoring invalid config: ${autoSceneFile}`);
+      return;
+    }
+    autoScene = parsed.data;
+    console.log(`[auto-scene] loaded ${autoSceneFile}`);
+  })
+  .catch((error) => {
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      console.warn(
+        '[auto-scene] could not load config:',
+        error instanceof Error ? error.message : error,
+      );
+    }
   });

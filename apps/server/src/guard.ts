@@ -74,3 +74,18 @@ export function isAuthorizedGsiToken(
   }
   return diff === 0;
 }
+
+/** Alias used for the optional LAN control token (`CONTROL_TOKEN`). */
+export const isAuthorizedControlToken = isAuthorizedGsiToken;
+
+/** True for IPv4, IPv6 and IPv4-mapped loopback remote addresses. */
+export function isLoopbackAddress(ip: string | undefined): boolean {
+  if (!ip) return false;
+  return (
+    ip === '127.0.0.1' ||
+    ip === '::1' ||
+    ip === '::ffff:127.0.0.1' ||
+    ip.startsWith('127.') ||
+    ip.startsWith('::ffff:127.')
+  );
+}
