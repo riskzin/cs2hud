@@ -63,7 +63,9 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '')
   .filter(Boolean);
 if (HOST !== '0.0.0.0' && HOST !== '::') ALLOWED_HOSTS.push(HOST);
 
-const dataDir = fileURLToPath(new URL('../data', import.meta.url));
+const dataDir = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : fileURLToPath(new URL('../data', import.meta.url));
 const stateFile = process.env.STATE_FILE ?? path.join(dataDir, 'state.json');
 const triggersFile = process.env.TRIGGERS_FILE ?? path.join(dataDir, 'triggers.json');
 const autoSceneFile =

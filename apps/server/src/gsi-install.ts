@@ -39,12 +39,16 @@ export interface GsiInstallResult {
   path: string;
   changed: boolean;
   bytes: number;
+  /** Where the previous config was backed up before an overwrite. */
+  backupPath?: string;
 }
 
 const execFileAsync = promisify(execFile);
 
-/** Canonical GSI cfg shipped in the repository root. */
+/** Canonical GSI cfg shipped in the repository root (GSI_TEMPLATE overrides for packaged builds). */
 export function gsiConfigFile(): string {
+  const override = process.env.GSI_TEMPLATE?.trim();
+  if (override) return path.resolve(override);
   return fileURLToPath(
     new URL(`../../../${GSI_CONFIG_FILENAME}`, import.meta.url),
   );
@@ -296,8 +300,20 @@ export async function installGsiConfigInto(
   }
 
   const changed = previous !== content;
-  if (changed) await writeFile(target, content, 'utf8');
-  return { path: target, changed, bytes: Buffer.byteLength(content, 'utf8') };
+  let backupPath: string | undefined;
+  if (changed) {
+    if (previous !== null) {
+      backupPath = `${target}.bak`;
+      await writeFile(backupPath, previous, 'utf8');
+    }
+    await writeFile(target, content, 'utf8');
+  }
+  return {
+    path: target,
+    changed,
+    bytes: Buffer.byteLength(content, 'utf8'),
+    ...(backupPath ? { backupPath } : {}),
+  };
 }
 
 /** Install the rendered config into a specific dir or every detected install. */

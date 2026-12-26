@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -121,6 +122,24 @@ describe('GSI config rendering', () => {
     assert.match(cfg, /"uri"\s+"http:\/\/127\.0\.0\.1:32000\/gsi"/);
     assert.match(cfg, /"token"\s+"abc"/);
   });
+
+  it('honours GSI_TEMPLATE for packaged builds', () => {
+    const dir = tempDir();
+    const template = path.join(dir, 'packaged.cfg');
+    writeFileSync(template, 'packaged template');
+    const previous = process.env.GSI_TEMPLATE;
+    try {
+      process.env.GSI_TEMPLATE = template;
+      assert.ok(samePath(gsiConfigFile(), template));
+      delete process.env.GSI_TEMPLATE;
+      const fallback = gsiConfigFile();
+      assert.equal(path.basename(fallback), GSI_CONFIG_FILENAME);
+      assert.equal(existsSync(fallback), true);
+    } finally {
+      if (previous === undefined) delete process.env.GSI_TEMPLATE;
+      else process.env.GSI_TEMPLATE = previous;
+    }
+  });
 });
 
 describe('Steam library detection', () => {
@@ -201,12 +220,25 @@ describe('GSI config installation', () => {
     assert.equal(second.changed, false);
   });
 
-  it('reports a changed file when the content differs', async () => {
+  it('reports a changed file when the content differs and backs up the old one', async () => {
     const cfgDir = tempDir();
     await installGsiConfigInto(cfgDir, 'old content');
     const updated = await installGsiConfigInto(cfgDir, content);
     assert.equal(updated.changed, true);
     assert.equal(readFileSync(updated.path, 'utf8'), content);
+    assert.ok(updated.backupPath);
+    assert.ok(updated.backupPath.endsWith(`${GSI_CONFIG_FILENAME}.bak`));
+    assert.equal(readFileSync(updated.backupPath, 'utf8'), 'old content');
+
+    const again = await installGsiConfigInto(cfgDir, content);
+    assert.equal(again.changed, false);
+    assert.equal(again.backupPath, undefined);
+  });
+
+  it('does not create a backup for a first install', async () => {
+    const cfgDir = tempDir();
+    const first = await installGsiConfigInto(cfgDir, content);
+    assert.equal(first.backupPath, undefined);
   });
 
   it('refuses a cfg directory that does not exist', async () => {
