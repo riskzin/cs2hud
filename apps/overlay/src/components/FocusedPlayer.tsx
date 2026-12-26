@@ -26,20 +26,19 @@ export const FocusedPlayer = memo(function FocusedPlayer({
     : false;
 
   return (
-    <>
-      <section
-        className={`focused panel${sponsorText ? ' focused--sponsor' : ''}`}
-        style={
-          {
-            '--team-color': team.color,
-            '--team-surface': teamSurface(team.color),
-          } as CSSProperties
-        }
-      >
+    <section
+      className="focused panel"
+      style={
+        {
+          '--team-color': team.color,
+          '--team-surface': teamSurface(team.color),
+        } as CSSProperties
+      }
+    >
       {identity.cams && player.cam ? (
         <img className="focused-cam" src={player.cam} alt="" />
       ) : showPhoto ? (
-        <PlayerAvatar player={player} size={54} />
+        <PlayerAvatar player={player} size={40} />
       ) : null}
 
       <div className="focused-vitals">
@@ -52,10 +51,10 @@ export const FocusedPlayer = memo(function FocusedPlayer({
                 : undefined,
           }}
         >
-          {player.alive ? player.health : <SkullIcon size={30} />}
+          {player.alive ? player.health : <SkullIcon size={26} />}
         </span>
         <span className="focused-armor">
-          <ArmorIcon helmet={player.helmet} size={14} />
+          <ArmorIcon helmet={player.helmet} size={13} />
           {player.armor}
         </span>
       </div>
@@ -75,8 +74,8 @@ export const FocusedPlayer = memo(function FocusedPlayer({
       <div className="focused-weapon">
         <WeaponIcon
           name={primary?.name}
-          width={46}
-          height={18}
+          width={42}
+          height={16}
           className="focused-weapon-icon"
         />
         <div className="focused-weapon-line">
@@ -106,7 +105,17 @@ export const FocusedPlayer = memo(function FocusedPlayer({
         </span>
       </div>
 
-          <span className="focused-hpbar" aria-hidden="true">
+      {sponsorText && (
+        <span className="focused-sponsor">
+          {sponsorIsImage ? (
+            <img src={sponsorText} alt="" draggable={false} />
+          ) : (
+            sponsorText
+          )}
+        </span>
+      )}
+
+      <span className="focused-hpbar" aria-hidden="true">
         <i
           style={{
             width: `${
@@ -120,17 +129,6 @@ export const FocusedPlayer = memo(function FocusedPlayer({
           }}
         />
       </span>
-      </section>
-
-      {sponsorText && (
-        <div className="focused-sponsor">
-          {sponsorIsImage ? (
-            <img src={sponsorText} alt="" draggable={false} />
-          ) : (
-            <span>{sponsorText}</span>
-          )}
-        </div>
-      )}
-    </>
+    </section>
   );
 });

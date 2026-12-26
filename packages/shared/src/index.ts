@@ -280,10 +280,9 @@ export type GsiPayload = z.infer<typeof gsiPayloadSchema>;
  * Constants and helpers
  * ------------------------------------------------------------------ */
 
-/* ESL 2023 broadcast blue was tried in 0.2.0 and reverted: the original
-   darker broadcast blue (#2f7fb2) reads better on the navy panels. */
-export const CT_COLOR = '#2f7fb2';
-export const T_COLOR = '#c99216';
+/* System accent palette (Apple dark-mode blue/amber) for the broadcast HUD. */
+export const CT_COLOR = '#4da3ff';
+export const T_COLOR = '#ffb340';
 
 export const MAP_NAMES: Record<string, string> = {
   de_ancient: 'Ancient',

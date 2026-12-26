@@ -1,6 +1,6 @@
 import { memo, type CSSProperties } from 'react';
 import type { PlayerState, TeamState } from '@chudhud/shared';
-import { PlayerAvatar, TeamLogo } from '@/components/Avatar';
+import { PlayerAvatar } from '@/components/Avatar';
 import {
   ArmorIcon,
   DefuseIcon,
@@ -9,7 +9,6 @@ import {
 } from '@/components/icons';
 import { WeaponIcon } from '@/components/WeaponIcon';
 import { formatMoney, healthColor } from '@/lib/format';
-import { readableInk, teamSurface } from '@/lib/color';
 import type { IdentityOptions } from '@/lib/identity';
 
 interface TeamStripProps {
@@ -38,27 +37,25 @@ export const TeamStrip = memo(function TeamStrip({
 
   return (
     <section
-      className={`team-strip team-strip--${side} panel`}
-      style={
-        {
-          '--team-color': team.color,
-          '--team-surface': teamSurface(team.color),
-          '--team-ink': readableInk(teamSurface(team.color)),
-        } as CSSProperties
-      }
+      className={`team-strip team-strip--${side}`}
+      style={{ '--team-color': team.color } as CSSProperties}
+      aria-label={team.name}
     >
       <div className="strip-head">
-        {identity.logos && team.logo && <TeamLogo team={team} size={24} />}
+        <span className="strip-dot" aria-hidden="true" />
+        {identity.logos && team.logo && (
+          <span className="strip-logo">
+            <img src={team.logo} alt="" draggable={false} />
+          </span>
+        )}
         <span className="strip-name">{team.name}</span>
         <span className={`side-pill side-pill--${team.side.toLowerCase()}`}>
           {team.side}
         </span>
+        <span className="strip-utility">
+          <UtilityPips grenades={utility} />
+        </span>
         <span className="strip-money">${formatMoney(team.money)}</span>
-      </div>
-
-      <div className="strip-utility">
-        <span className="strip-utility-label">UTILITY</span>
-        <UtilityPips grenades={utility} />
       </div>
 
       <div className="strip-body">
@@ -86,6 +83,7 @@ function PlayerRow({
 }) {
   const primary = player.weapons[0];
   const hasPortrait = Boolean(player.photo);
+  const health = Math.max(0, Math.min(100, player.health));
 
   return (
     <div
@@ -96,29 +94,24 @@ function PlayerRow({
     >
       {hasPortrait && (
         <div className="player-portrait">
-          <PlayerAvatar player={player} size={46} />
+          <PlayerAvatar player={player} size={34} />
           {!player.alive && (
             <span className="portrait-skull" title="Eliminated">
-              <SkullIcon size={24} />
+              <SkullIcon size={16} />
             </span>
           )}
-          <span className="player-slot" aria-hidden="true">
-            {player.observerSlot + 1}
-          </span>
         </div>
       )}
 
       <div className="player-main">
         <div className="player-top">
-          {!hasPortrait && (
-            <span className="player-slot-inline" aria-hidden="true">
-              {player.observerSlot + 1}
-            </span>
-          )}
+          <span className="player-slot-inline" aria-hidden="true">
+            {player.observerSlot + 1}
+          </span>
           <span className="player-name">{player.name}</span>
-          {!hasPortrait && !player.alive && (
+          {!player.alive && (
             <span className="player-dead" title="Eliminated">
-              <SkullIcon size={13} />
+              <SkullIcon size={12} />
             </span>
           )}
           {identity.realNames && player.realName && (
@@ -135,17 +128,15 @@ function PlayerRow({
             className="player-hp"
             style={{
               color:
-                player.alive && player.health <= 25
-                  ? healthColor(player.health)
-                  : undefined,
+                player.alive && health <= 25 ? healthColor(health) : undefined,
             }}
           >
-            {player.alive ? player.health : <SkullIcon size={14} />}
+            {player.alive ? health : <SkullIcon size={13} />}
           </span>
 
           {player.armor > 0 && (
             <span className="player-armor" title={`${player.armor} armor`}>
-              <ArmorIcon helmet={player.helmet} size={13} />
+              <ArmorIcon helmet={player.helmet} size={12} />
             </span>
           )}
 
@@ -158,14 +149,18 @@ function PlayerRow({
           </span>
 
           <span className="player-weapon" title={primary?.name ?? 'No weapon'}>
-            {primary ? <WeaponIcon name={primary.name} /> : '—'}
+            {primary ? (
+              <WeaponIcon name={primary.name} width={34} height={13} />
+            ) : (
+              '—'
+            )}
           </span>
 
           <span className="player-badges">
             <UtilityPips grenades={player.grenades} />
             {player.hasDefuseKit && (
               <span className="player-kit" title="Defuse kit">
-                <DefuseIcon size={13} />
+                <DefuseIcon size={12} />
               </span>
             )}
           </span>
@@ -175,14 +170,8 @@ function PlayerRow({
       <span className="player-hpbar" aria-hidden="true">
         <i
           style={{
-            width: `${
-              player.alive
-                ? Math.max(0, Math.min(100, player.health))
-                : 0
-            }%`,
-            background: player.alive
-              ? healthColor(player.health)
-              : 'transparent',
+            width: `${player.alive ? health : 0}%`,
+            background: player.alive ? healthColor(player.health) : 'transparent',
           }}
         />
       </span>

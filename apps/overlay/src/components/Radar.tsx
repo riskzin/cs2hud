@@ -56,7 +56,7 @@ const GRENADE_ICONS: Record<
  * Each snapshot starts a segment timed to the measured packet interval and
  * the last segment's velocity dead-reckons through late packets, so markers
  * never finish early and sit still between packets. */
-const MARKER_RADAR_SIZE = 380;
+const MARKER_RADAR_SIZE = 300;
 const TELEPORT_DISTANCE = 0.12;
 const MAX_EXTRAPOLATE_MS = 140;
 const MIN_SEGMENT_MS = 70;

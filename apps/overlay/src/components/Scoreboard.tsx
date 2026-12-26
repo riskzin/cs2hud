@@ -26,7 +26,7 @@ export function Scoreboard({
   const eventLine =
     [state.match.event?.trim(), state.match.stage?.trim()]
       .filter(Boolean)
-      .join(' · ') || `CHUDHUD · ${state.match.format}`;
+      .join(' · ') || `ChudHUD · ${state.match.format}`;
 
   // BLAST-style firepower bar: model estimate of each side's round win odds.
   const ctProb = state.winProbability;
@@ -106,7 +106,7 @@ export function Scoreboard({
           </div>
           <div className="firepower-caption">
             <em style={{ color: left.color }}>{leftPct}%</em>
-            <b>FIREPOWER</b>
+            <b>WIN PROBABILITY</b>
             <em style={{ color: right.color }}>{100 - leftPct}%</em>
           </div>
         </div>
@@ -137,7 +137,7 @@ function TeamHead({
         } as CSSProperties
       }
     >
-      {showLogo && <TeamLogo team={team} size={34} />}
+      {showLogo && <TeamLogo team={team} size={30} />}
       <div className="team-meta">
         <div className="team-name">{team.name}</div>
         <div className="team-sub">
@@ -158,7 +158,6 @@ function TeamHead({
             </span>
           )}
           <span className="team-econ">${formatMoney(team.equipValue)}</span>
-          <span className="team-loss">LB ${team.lossBonus}</span>
         </div>
       </div>
     </div>

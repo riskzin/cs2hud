@@ -14,9 +14,9 @@ export function formatMoney(value: number): string {
 }
 
 export function healthColor(health: number): string {
-  if (health <= 25) return '#ff5a4f';
-  if (health <= 50) return '#ffb703';
-  return '#5ee08a';
+  if (health <= 25) return '#ff453a';
+  if (health <= 50) return '#ff9f0a';
+  return '#30d158';
 }
 
 export function hashString(value: string): number {
