@@ -23,8 +23,23 @@ export function Scoreboard({
   const seriesNeeded = seriesWinsNeeded(state.match.format);
   const urgent = state.phase === 'live' && remaining <= 10;
 
+  const eventLine =
+    [state.match.event?.trim(), state.match.stage?.trim()]
+      .filter(Boolean)
+      .join(' · ') || `CHUDHUD · ${state.match.format}`;
+
+  // BLAST-style firepower bar: model estimate of each side's round win odds.
+  const ctProb = state.winProbability;
+  const leftProb =
+    typeof ctProb === 'number' && Number.isFinite(ctProb)
+      ? Math.min(1, Math.max(0, left.side === 'CT' ? ctProb : 1 - ctProb))
+      : undefined;
+  const leftPct = leftProb === undefined ? 0 : Math.round(leftProb * 100);
+
   return (
     <header className="scoreboard">
+      <div className="score-event">{eventLine}</div>
+
       <div className="scoreboard-main panel">
         <TeamHead
           team={left}
@@ -77,6 +92,25 @@ export function Scoreboard({
           seriesWinsNeeded={seriesNeeded}
         />
       </div>
+
+      {leftProb !== undefined && (
+        <div
+          className="firepower"
+          aria-label={`Firepower: ${left.shortName} ${leftPct} percent, ${right.shortName} ${100 - leftPct} percent`}
+        >
+          <div className="firepower-bar">
+            <span
+              style={{ width: `${leftProb * 100}%`, background: left.color }}
+            />
+            <span style={{ background: right.color }} />
+          </div>
+          <div className="firepower-caption">
+            <em style={{ color: left.color }}>{leftPct}%</em>
+            <b>FIREPOWER</b>
+            <em style={{ color: right.color }}>{100 - leftPct}%</em>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

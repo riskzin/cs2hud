@@ -7,10 +7,10 @@
   --text-1: #eef4fa;
   --text-2: rgba(219, 231, 243, 0.72);
   --text-3: rgba(198, 214, 231, 0.46);
-  --line: rgba(116, 162, 202, 0.12);
-  --line-strong: rgba(116, 162, 202, 0.24);
-  --panel: #060d16;
-  --panel-2: #0a1826;
+  --line: rgba(140, 170, 200, 0.1);
+  --line-strong: rgba(140, 170, 200, 0.2);
+  --panel: #070e17;
+  --panel-2: #0a1522;
   --danger: #ff5a4f;
   --warn: #ffb703;
   --ok: #5ee08a;
@@ -113,8 +113,8 @@ a {
  * ------------------------------------------------------------------ */
 
 .panel {
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  border: 1px solid rgba(140, 170, 200, 0.14);
+  border-radius: 5px;
   background: var(--panel);
   box-shadow: none;
 }
@@ -151,11 +151,75 @@ a {
 
 .scoreboard {
   position: absolute;
-  top: 22px;
+  top: 10px;
   left: 50%;
   z-index: 10;
   width: 900px;
   transform: translateX(-50%);
+}
+
+.score-event {
+  height: 16px;
+  margin-bottom: 6px;
+  overflow: hidden;
+  color: rgba(198, 214, 231, 0.62);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 16px;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* BLAST-style firepower bar: model estimate of each side's round win odds. */
+.firepower {
+  margin-top: 5px;
+}
+
+.firepower-bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(3, 7, 12, 0.85);
+  box-shadow: 0 0 0 1px rgba(116, 162, 202, 0.16);
+}
+
+.firepower-bar span {
+  display: block;
+  height: 100%;
+  transition: width 0.35s ease;
+}
+
+.firepower-bar span + span {
+  flex: 1;
+}
+
+.firepower-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.18em;
+  line-height: 1;
+  gap: 12px;
+}
+
+.firepower-caption b {
+  color: var(--text-2);
+  font-weight: 700;
+}
+
+.firepower-caption em {
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
 }
 
 .scoreboard-main {
@@ -182,9 +246,8 @@ a {
 }
 
 .team-head .side-pill {
-  background: rgba(0, 0, 0, 0.35);
-  border-color: color-mix(in srgb, var(--team-color) 55%, transparent);
-  color: var(--text-1);
+  background: transparent;
+  border-color: transparent;
 }
 
 .team-head .team-econ {
@@ -260,25 +323,22 @@ a {
 }
 
 .side-pill {
-  padding: 2px 6px;
-  border: 1px solid var(--line-strong);
+  padding: 0;
+  border: 0;
   border-radius: 3px;
+  background: transparent;
   color: var(--text-2);
   font-family: var(--font-display);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.1em;
 }
 
 .side-pill--ct {
-  border-color: rgba(76, 201, 240, 0.35);
-  background: rgba(76, 201, 240, 0.1);
   color: #8edcff;
 }
 
 .side-pill--t {
-  border-color: rgba(255, 183, 3, 0.35);
-  background: rgba(255, 183, 3, 0.1);
   color: #ffd166;
 }
 
@@ -304,10 +364,10 @@ a {
   flex: none;
   place-items: center;
   overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: hsl(var(--avatar-hue) 38% 24%);
-  color: #fff;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #0c1622;
+  color: var(--text-2);
   font-family: var(--font-display);
   font-size: 11px;
   font-weight: 700;
@@ -381,7 +441,8 @@ a {
 }
 
 .phase--over,
-.phase--paused {
+.phase--paused,
+.phase--warmup {
   color: var(--warn);
 }
 
@@ -395,7 +456,7 @@ a {
 
 .bomb-timer {
   position: absolute;
-  top: 132px;
+  top: 170px;
   left: 50%;
   z-index: 9;
   display: flex;
@@ -415,6 +476,23 @@ a {
 .bomb-timer.is-dropped {
   border-color: var(--line);
   background: rgba(12, 15, 20, 0.9);
+}
+
+.bomb-timer.is-defusing {
+  border-color: rgba(73, 182, 255, 0.45);
+  background: rgba(8, 20, 34, 0.92);
+}
+
+.is-defusing .bomb-icon {
+  color: #8edcff;
+}
+
+.is-defusing .bomb-label {
+  color: #bfe9ff;
+}
+
+.is-defusing .bomb-bar span {
+  background: #49b6ff;
 }
 
 .bomb-icon {
@@ -476,7 +554,7 @@ a {
 
 .round-history {
   position: absolute;
-  top: 132px;
+  top: 170px;
   left: 50%;
   z-index: 9;
   min-width: 420px;
@@ -957,9 +1035,8 @@ a {
 }
 
 .strip-head .side-pill {
-  background: rgba(0, 0, 0, 0.35);
-  border-color: color-mix(in srgb, var(--team-color) 55%, transparent);
-  color: var(--text-1);
+  background: transparent;
+  border-color: transparent;
 }
 
 .strip-name {
@@ -1128,6 +1205,7 @@ a {
   align-items: center;
   justify-content: flex-start;
   min-width: 32px;
+  color: var(--text-1);
   font-family: var(--font-display);
   font-size: 20px;
   font-variant-numeric: tabular-nums;
@@ -1264,16 +1342,16 @@ a {
   height: 16px;
   place-items: center;
   border-radius: 2px;
-  background: rgba(0, 0, 0, 0.5);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
-  color: var(--pip);
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: rgba(230, 238, 248, 0.82);
 }
 
 .util-pip i {
   display: block;
   width: 14px;
   height: 14px;
-  background: var(--pip);
+  background: currentColor;
   -webkit-mask: var(--icon) center / contain no-repeat;
   mask: var(--icon) center / contain no-repeat;
 }
@@ -1285,7 +1363,7 @@ a {
   padding: 0 1px;
   border-radius: 2px;
   background: #05080c;
-  color: var(--pip);
+  color: currentColor;
   font-size: 7px;
   font-style: normal;
   font-weight: 700;
@@ -1295,9 +1373,9 @@ a {
   display: block;
   flex: none;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: hsl(var(--avatar-hue) 36% 26%);
+  background: #0c1622;
 }
 
 .avatar img {
@@ -1335,6 +1413,43 @@ a {
   position: relative;
 }
 
+.focused--sponsor {
+  bottom: 56px;
+}
+
+/* BLAST-style sponsor strip under the focus bar. */
+.focused-sponsor {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 120px;
+  height: 28px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: rgba(6, 13, 22, 0.92);
+  color: var(--text-1);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.focused-sponsor img {
+  display: block;
+  width: auto;
+  height: 20px;
+  object-fit: contain;
+}
+
 .focused-cam {
   flex: none;
   width: 88px;
@@ -1368,6 +1483,7 @@ a {
 }
 
 .focused-hp {
+  color: var(--text-1);
   font-family: var(--font-display);
   font-size: 26px;
   font-variant-numeric: tabular-nums;
@@ -1534,6 +1650,96 @@ a {
 .waiting-status.is-on i {
   background: var(--ok);
   box-shadow: 0 0 10px var(--ok);
+}
+
+/* ------------------------------------------------------------------ *
+ * Right-strip mirroring and subtle focus motion
+ * ------------------------------------------------------------------ */
+
+.team-strip--right .strip-head {
+  flex-direction: row-reverse;
+}
+
+.team-strip--right .strip-name {
+  text-align: right;
+}
+
+.team-strip--right .strip-utility {
+  flex-direction: row-reverse;
+}
+
+.team-strip--right .strip-utility-label {
+  text-align: right;
+}
+
+.team-strip--right .player-row {
+  border-right: 3px solid var(--team-color);
+  border-left: 0;
+}
+
+.team-strip--right .player-row.is-focused {
+  border-right-width: 4px;
+  border-left-width: 0;
+}
+
+.team-strip--right .player-row.has-portrait {
+  grid-template-columns: 1fr 58px;
+}
+
+.team-strip--right .player-portrait {
+  grid-column: 2;
+  grid-row: 1;
+  border-right: 0;
+  border-left: 1px solid rgba(0, 0, 0, 0.45);
+}
+
+.team-strip--right .player-portrait .player-slot {
+  right: 4px;
+  left: auto;
+}
+
+.team-strip--right .player-main {
+  grid-column: 1;
+  grid-row: 1;
+  padding: 6px 10px 6px 12px;
+}
+
+.team-strip--right .player-top {
+  flex-direction: row-reverse;
+}
+
+.team-strip--right .player-money {
+  margin-right: auto;
+  margin-left: 0;
+}
+
+.team-strip--right .player-slot-inline {
+  margin-right: 0;
+  margin-left: -2px;
+}
+
+.team-strip--right .player-bottom {
+  flex-direction: row-reverse;
+}
+
+.team-strip--right .player-badges {
+  margin-right: auto;
+  margin-left: 0;
+}
+
+@keyframes hudFocusIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+.focused {
+  animation: hudFocusIn 160ms ease-out;
 }
 
 /* ------------------------------------------------------------------ *

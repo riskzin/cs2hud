@@ -104,9 +104,11 @@ function HudStage({
 
         {focus && (
           <FocusedPlayer
+            key={focus.player.steamId}
             player={focus.player}
             team={focus.team}
             identity={identity}
+            sponsor={state.match.sponsor}
           />
         )}
       </div>

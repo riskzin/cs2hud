@@ -134,7 +134,10 @@ function PlayerRow({
           <span
             className="player-hp"
             style={{
-              color: player.alive ? healthColor(player.health) : undefined,
+              color:
+                player.alive && player.health <= 25
+                  ? healthColor(player.health)
+                  : undefined,
             }}
           >
             {player.alive ? player.health : <SkullIcon size={14} />}

@@ -53,6 +53,10 @@ export function DefuseIcon({ size = 14, className }: IconProps) {
   return <AssetIcon file="defuse.svg" size={size} className={className} />;
 }
 
+export function TimeIcon({ size = 14, className }: IconProps) {
+  return <AssetIcon file="time.svg" size={size} className={className} />;
+}
+
 const UTILITY = [
   { key: 'smoke', slug: 'smokegrenade', color: '#cbd5e1' },
   { key: 'flash', slug: 'flashbang', color: '#fde047' },

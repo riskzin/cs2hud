@@ -11,24 +11,31 @@ export const FocusedPlayer = memo(function FocusedPlayer({
   player,
   team,
   identity,
+  sponsor,
 }: {
   player: PlayerState;
   team: TeamState;
   identity: IdentityOptions;
+  sponsor?: string;
 }) {
   const primary = player.weapons[0];
   const showPhoto = photosEnabled(identity) && Boolean(player.photo);
+  const sponsorText = sponsor?.trim();
+  const sponsorIsImage = sponsorText
+    ? /^(https?:|data:|\/)/i.test(sponsorText)
+    : false;
 
   return (
-    <section
-      className="focused panel"
-      style={
-        {
-          '--team-color': team.color,
-          '--team-surface': teamSurface(team.color),
-        } as CSSProperties
-      }
-    >
+    <>
+      <section
+        className={`focused panel${sponsorText ? ' focused--sponsor' : ''}`}
+        style={
+          {
+            '--team-color': team.color,
+            '--team-surface': teamSurface(team.color),
+          } as CSSProperties
+        }
+      >
       {identity.cams && player.cam ? (
         <img className="focused-cam" src={player.cam} alt="" />
       ) : showPhoto ? (
@@ -39,7 +46,10 @@ export const FocusedPlayer = memo(function FocusedPlayer({
         <span
           className="focused-hp"
           style={{
-            color: player.alive ? healthColor(player.health) : undefined,
+            color:
+              player.alive && player.health <= 25
+                ? healthColor(player.health)
+                : undefined,
           }}
         >
           {player.alive ? player.health : <SkullIcon size={30} />}
@@ -96,7 +106,7 @@ export const FocusedPlayer = memo(function FocusedPlayer({
         </span>
       </div>
 
-      <span className="focused-hpbar" aria-hidden="true">
+          <span className="focused-hpbar" aria-hidden="true">
         <i
           style={{
             width: `${
@@ -110,6 +120,17 @@ export const FocusedPlayer = memo(function FocusedPlayer({
           }}
         />
       </span>
-    </section>
+      </section>
+
+      {sponsorText && (
+        <div className="focused-sponsor">
+          {sponsorIsImage ? (
+            <img src={sponsorText} alt="" draggable={false} />
+          ) : (
+            <span>{sponsorText}</span>
+          )}
+        </div>
+      )}
+    </>
   );
 });
