@@ -33,11 +33,17 @@
     "layer": "npm --workspace @chudhud/layer run start",
     "layer:control": "npm --workspace @chudhud/layer run control",
     "test": "npm --workspace @chudhud/server run test",
+    "visual": "node tests/visual/run.mjs",
+    "visual:update": "node tests/visual/run.mjs --update",
     "check": "npm run typecheck && npm test && npm run build",
     "typecheck": "npm --workspace @chudhud/shared run typecheck && npm --workspace @chudhud/server run typecheck && npm --workspace @chudhud/overlay run typecheck && npm --workspace @chudhud/layer run typecheck"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
+    "jpeg-js": "^0.4.4",
+    "pixelmatch": "^8.0.0",
+    "playwright-core": "^1.66.1",
+    "pngjs": "^7.0.0",
     "typescript": "^5.7.3"
   },
   "allowScripts": {

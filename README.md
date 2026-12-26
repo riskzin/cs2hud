@@ -24,6 +24,10 @@ package with a GSI receiver, a control plane, and overlay routes for broadcast.
 
 ## Screenshots
 
+> The two photos below are from an earlier HUD iteration; the current look is
+> the compact glass design shown in `tests/visual/baselines/` (refresh these
+> README screenshots after the first live-CS2 session).
+
 ![HUD over CS2 on Cache, with local player photos and team logos](docs/hud-cache.jpg)
 
 *Cache, live GSI with the local assets manifest (photos + logos).*
@@ -285,21 +289,31 @@ packages/
 
 Phases 0–7 are implemented: GSI hardening, radar/economy/ADR, match control and
 persistence, production routes, OBS scene control, local assets, and observer
-control. Remaining work is hardening and packaging rather than new surfaces:
+control. Added since: win-probability estimate, GSI token + config install API
+(`/api/gsi/config`, `/api/gsi/install`), keyed triggers, auto OBS scene
+switching, auto-observer, and the compact glass HUD. Remaining work is live-CS2
+validation and packaging rather than new surfaces:
 
-- Capture a player-only live packet (no `allplayers`) before relying on live
-  non-demo spectating; the normalizer currently rebuilds both teams per packet.
+- Run against a real CS2 install/demo and capture live payloads.
+- Wire the newer server APIs (GSI install, triggers, auto-scene, auto-observer,
+  OBS items, Steam photos) into `/control`.
 - Clear art and photo licensing before redistributing a build.
-- Packaging/installer and auto-copy of the GSI config are not done; the config
-  is copied by hand.
+- Packaged installer is not built yet; prototypes live in `packaging/` and
+  `scripts/install-gsi.ps1`.
+
+More docs: `docs/operator-guide.md` (show-day handbook),
+`docs/obs/chudhud-scenes.json` (importable OBS scene template),
+`tools/demo-lab/README.md` (replay real demo motion without CS2),
+`tests/visual/run.mjs` (visual QA harness; `npm.cmd run visual`).
 
 ## Security notes
 
 The server binds `127.0.0.1` by default. While bound to loopback it rejects
 requests whose `Host` or `Origin` header is not loopback (`localhost`,
 `127.0.0.1`, `::1`), which blocks DNS-rebinding pages from reaching the control
-plane. Setting `HOST=0.0.0.0` exposes the API on the LAN with no
-authentication — only do that on a trusted network.
+plane. Setting `HOST=0.0.0.0` exposes the API on the LAN: set `CONTROL_TOKEN`
+for non-loopback control-plane writes and `GSI_TOKEN` for `POST /gsi`, and
+only do it on a trusted network. Keep both off the public internet.
 
 ## License
 

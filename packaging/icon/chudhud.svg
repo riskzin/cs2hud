@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>ChudHUD — CS2 HUD</title>
+  <desc>Original ChudHUD app icon: navy tile, CT blue and T yellow side bars, white reticle and a geometric C monogram.</desc>
+  <!-- tile -->
+  <rect width="1024" height="1024" rx="224" fill="#07090d"/>
+  <!-- inner hairline frame (matches --line-strong over --panel) -->
+  <rect x="42" y="42" width="940" height="940" rx="184" fill="none" stroke="#212e3a" stroke-width="14"/>
+  <!-- team strips: CT blue left, T yellow right -->
+  <rect x="108" y="316" width="56" height="392" rx="12" fill="#0b74c8"/>
+  <rect x="860" y="316" width="56" height="392" rx="12" fill="#c99216"/>
+  <!-- reticle ring: outer radius 306, 54 wide -> centreline 279 -->
+  <circle cx="512" cy="512" r="279" fill="none" stroke="#eef4fa" stroke-width="54"/>
+  <!-- cardinal ticks crossing the ring -->
+  <g fill="#eef4fa">
+    <rect x="483" y="114" width="58" height="158"/>
+    <rect x="483" y="752" width="58" height="158"/>
+    <rect x="114" y="483" width="158" height="58"/>
+    <rect x="752" y="483" width="158" height="58"/>
+    <!-- C monogram: outer radius 204, inner radius 112, open 84 degrees to the right -->
+    <path d="M663.6 648.5 A204 204 0 1 1 663.6 375.5 L595.23 437.06 A112 112 0 1 0 595.23 586.94 Z"/>
+  </g>
+  <!-- crosshair centre dot -->
+  <circle cx="512" cy="512" r="30" fill="#0b74c8"/>
+</svg>
