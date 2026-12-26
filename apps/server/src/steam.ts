@@ -1,4 +1,9 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 interface SteamPlayerSummary {
@@ -92,6 +97,8 @@ export class SteamAvatars {
   private save(): void {
     if (!this.cacheFile) return;
     mkdirSync(path.dirname(this.cacheFile), { recursive: true });
-    writeFileSync(this.cacheFile, JSON.stringify(this.all()));
+    const temporary = `${this.cacheFile}.tmp`;
+    writeFileSync(temporary, JSON.stringify(this.all()));
+    renameSync(temporary, this.cacheFile);
   }
 }

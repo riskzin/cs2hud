@@ -14,6 +14,10 @@
   --danger: #ff5a4f;
   --warn: #ffb703;
   --ok: #5ee08a;
+
+  /* Defaults so waiting/control views still resolve team tokens. */
+  --team-a: #2f7fb2;
+  --team-b: #c99216;
 }
 
 * {
@@ -1048,10 +1052,6 @@ a {
   margin-right: -2px;
 }
 
-.player-row > .avatar {
-  margin-left: 6px;
-}
-
 .player-hpbar {
   position: absolute;
   right: 0;
@@ -1575,7 +1575,7 @@ a {
   align-items: center;
   margin-left: 10px;
   color: var(--text-3);
-  font-family: var(--font-body);
+  font-family: var(--font-ui);
   font-size: 10px;
   font-weight: 400;
   letter-spacing: 0.12em;
@@ -2073,10 +2073,19 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+/* The radar is absolutely positioned for the 1920x1080 stage; anchor it to
+   this wrapper on the standalone route instead of the viewport. */
 .prod-radar-wrap {
-  width: 360px;
-  height: 360px;
+  position: relative;
+  flex: none;
+  width: 380px;
+  height: 380px;
   zoom: 1.9;
+}
+
+.prod-radar-wrap .radar {
+  top: 0;
+  left: 0;
 }
 
 /* ------------------------------------------------------------------ *
@@ -2090,17 +2099,6 @@ a {
   }
   50% {
     opacity: 0.55;
-  }
-}
-
-@keyframes bombPulse {
-  0% {
-    r: 3.4;
-    opacity: 0.9;
-  }
-  100% {
-    r: 7.5;
-    opacity: 0;
   }
 }
 

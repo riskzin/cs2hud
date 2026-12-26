@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { describe, it } from 'node:test';
-import type { GsiPayload } from '@cs2-hud/shared';
+import { describe, it, mock } from 'node:test';
+import type { GsiPayload } from '@chudhud/shared';
 import { GameStore } from '../src/store';
 
 function loadFixture(): GsiPayload {
@@ -199,5 +199,59 @@ describe('GameStore lifecycle', () => {
 
     store.setMatch({ teams: { a: { name: 'Team Liquid' } } });
     assert.deepEqual(seen, ['Team Liquid']);
+  });
+
+  it('applies overrides and manifest assets to mock data', () => {
+    const store = new GameStore({ mock: true });
+    const playerId = store.getState()?.teams.a.players[0].steamId;
+    assert.ok(playerId);
+
+    store.setMatch({ teams: { a: { name: 'Team Liquid' } } });
+    store.setAssets({
+      teams: { a: { logo: 'logos/a.png' } },
+      players: { [playerId]: { photo: 'players/p.png' } },
+    });
+
+    assert.equal(store.getState()?.teams.a.name, 'Team Liquid');
+    assert.equal(store.getState()?.teams.a.logo, '/assets/logos/a.png');
+    assert.equal(
+      store.getState()?.teams.a.players[0].photo,
+      '/assets/players/p.png',
+    );
+  });
+
+  it('keeps overrides and assets after a mock tick', () => {
+    mock.timers.enable({ apis: ['setInterval'] });
+    try {
+      const store = new GameStore({ mock: true });
+      store.setMatch({ teams: { a: { name: 'Team Liquid' } } });
+      store.setAssets({ teams: { a: { logo: 'logos/a.png' } } });
+
+      mock.timers.tick(500);
+
+      assert.equal(store.getState()?.teams.a.name, 'Team Liquid');
+      assert.equal(store.getState()?.teams.a.logo, '/assets/logos/a.png');
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('uses a control-plane format override for map-number progression', () => {
+    const store = new GameStore({ mock: false });
+    const fixture = loadFixture();
+    const noSeries: GsiPayload = {
+      ...fixture,
+      map: { ...fixture.map, num_matches_to_win_series: undefined },
+    };
+    store.setGsi(noSeries);
+    store.setMatch({ format: 'BO3' });
+    assert.equal(store.getState()?.match.mapNumber, 1);
+
+    store.setGsi({
+      ...noSeries,
+      map: { ...noSeries.map, name: 'de_inferno', round: 1 },
+    });
+    assert.equal(store.getState()?.match.format, 'BO3');
+    assert.equal(store.getState()?.match.mapNumber, 2);
   });
 });

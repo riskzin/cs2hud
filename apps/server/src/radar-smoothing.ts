@@ -1,4 +1,4 @@
-import type { HudState } from '@cs2-hud/shared';
+import type { HudState } from '@chudhud/shared';
 import { calibrationFor, radarPoint, type Vec3 } from './maps';
 
 /*
@@ -47,14 +47,20 @@ export class RadarSmoother {
         if (samples.length > WINDOW) samples.shift();
         this.history.set(player.steamId, samples);
 
-        const average = samples.reduce(
-          (sum, sample) => ({
-            x: sum.x + sample.x / samples.length,
-            y: sum.y + sample.y / samples.length,
-            z: sum.z + sample.z / samples.length,
-          }),
-          { x: 0, y: 0, z: 0 },
-        );
+        let sumX = 0;
+        let sumY = 0;
+        let sumZ = 0;
+        for (const sample of samples) {
+          sumX += sample.x;
+          sumY += sample.y;
+          sumZ += sample.z;
+        }
+        const count = samples.length;
+        const average: Vec3 = {
+          x: sumX / count,
+          y: sumY / count,
+          z: sumZ / count,
+        };
 
         player.radar = {
           ...radarPoint(calibration, average),

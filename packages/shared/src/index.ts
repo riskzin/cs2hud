@@ -242,6 +242,11 @@ export function mapShortName(mapName: string): string {
   return mapName.replace(/^(de|cs|ar)_/, '').replace(/_/g, ' ').toUpperCase();
 }
 
+/** Series wins needed to take the match (0 for BO1, where none are shown). */
+export function seriesWinsNeeded(format: MatchFormat): number {
+  return format === 'BO5' ? 3 : format === 'BO3' ? 2 : 0;
+}
+
 export function emptyGrenades(): Grenades {
   return { smoke: 0, flash: 0, he: 0, molotov: 0, decoy: 0 };
 }

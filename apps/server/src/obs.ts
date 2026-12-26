@@ -202,10 +202,12 @@ export class ObsClient {
     }
   }
 
-  private send(frame: Record<string, unknown>): void {
+  private send(frame: Record<string, unknown>): boolean {
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(frame));
+      return true;
     }
+    return false;
   }
 
   private request(
@@ -224,7 +226,7 @@ export class ObsClient {
       }, REQUEST_TIMEOUT_MS);
 
       this.pending.set(requestId, { resolve, reject, timer });
-      this.send({
+      const sent = this.send({
         op: 6,
         d: {
           requestType,
@@ -232,6 +234,13 @@ export class ObsClient {
           ...(requestData ? { requestData } : {}),
         },
       });
+      if (!sent) {
+        // The socket closed between the connected check and the send; fail
+        // fast instead of waiting for the timeout.
+        clearTimeout(timer);
+        this.pending.delete(requestId);
+        reject(new Error('OBS WebSocket is not connected'));
+      }
     });
   }
 

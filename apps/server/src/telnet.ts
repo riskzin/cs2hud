@@ -16,10 +16,10 @@ export const OBSERVER_COMMANDS = {
 
 export type ObserverStep = keyof typeof OBSERVER_COMMANDS;
 
-/** Console-safe player name: no quotes, no newlines, bounded length. */
+/** Console-safe player name: no quotes, separators, newlines, bounded length. */
 export function sanitizePlayerName(name: string): string {
   return name
-    .replace(/["\r\n]/g, ' ')
+    .replace(/[";\\\r\n]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 64);

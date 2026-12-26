@@ -4,7 +4,7 @@ import {
   type GsiPayload,
   type HudState,
   type Source,
-} from '@cs2-hud/shared';
+} from '@chudhud/shared';
 import { AdrTracker } from './adr';
 import { applyAssetManifest, type AssetManifest } from './assets';
 import {
@@ -15,10 +15,7 @@ import {
 import { normalizeGsi, type TeamAssignment } from './normalize';
 import { RadarSmoother } from './radar-smoothing';
 import { updateRoundHistory } from './rounds';
-import {
-  STATE_VERSION,
-  type StateRepository,
-} from './persistence';
+import { STATE_VERSION, type StateRepository } from './persistence';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -37,10 +34,13 @@ export interface GameStoreOptions {
  * Mock mode runs until the first valid GSI packet arrives. After that the
  * store is GSI-only: if CS2 stops sending, the overlay keeps the last state
  * and shows a stale indicator instead of silently inventing data.
+ *
+ * Both mock and GSI snapshots live in `baseState`, so control-plane
+ * overrides and local assets apply to either one.
  */
 export class GameStore extends EventEmitter {
-  private state: HudState | null;
-  /** GSI-normalized snapshot without control-plane overrides. */
+  private state: HudState | null = null;
+  /** Normalized snapshot without assets or control-plane overrides. */
   private baseState: HudState | null = null;
   private match: MatchOverrides = {};
   private source: Source;
@@ -61,10 +61,20 @@ export class GameStore extends EventEmitter {
     super();
     this.saveThrottleMs = options.saveThrottleMs ?? 2000;
     this.repository = options.repository;
-    this.source = options.mock ? 'mock' : 'gsi';
-    this.state = options.mock ? createMockState() : null;
-    if (options.mock) this.startMock();
-    else this.restore();
+
+    if (options.mock) {
+      this.source = 'mock';
+      // A saved snapshot or pre-show overrides win over mock data, so a
+      // restart with the default MOCK=1 still recovers the match in progress.
+      if (!this.restore()) {
+        this.baseState = createMockState();
+        this.state = this.render();
+        this.startMock();
+      }
+    } else {
+      this.source = 'gsi';
+      this.restore();
+    }
   }
 
   getState(): HudState | null {
@@ -99,14 +109,30 @@ export class GameStore extends EventEmitter {
 
   /** Attach cached Steam avatars; control-plane photos still win. */
   setSteamPhotos(photos: Record<string, string>): void {
+    const previous = this.steamPhotos;
     this.steamPhotos = photos;
     if (!this.baseState) return;
+
+    let changed = false;
     for (const team of [this.baseState.teams.a, this.baseState.teams.b]) {
       for (const player of team.players) {
         const photo = photos[player.steamId];
-        if (photo) player.photo = photo;
+        if (photo) {
+          if (player.photo !== photo) {
+            player.photo = photo;
+            changed = true;
+          }
+        } else if (
+          previous[player.steamId] &&
+          player.photo === previous[player.steamId]
+        ) {
+          // The avatar was evicted from the cache; drop the stale copy.
+          delete player.photo;
+          changed = true;
+        }
       }
     }
+    if (!changed) return;
     this.applyMatch();
     this.scheduleSave();
   }
@@ -140,17 +166,22 @@ export class GameStore extends EventEmitter {
     this.lastGsiAt = Date.now();
 
     const previous = this.hasGsi ? this.baseState : null;
+    // The operator's format override also drives map-number progression when
+    // GSI omits num_matches_to_win_series (common in demo packets).
+    const previousForNormalize =
+      previous && this.match.format
+        ? {
+            ...previous,
+            match: { ...previous.match, format: this.match.format },
+          }
+        : previous;
     const result = normalizeGsi(
       raw,
-      previous,
+      previousForNormalize,
       this.hasGsi ? this.assignment : {},
     );
 
-    this.adr.advance(
-      previous,
-      result.state.round,
-      result.state.match.mapName,
-    );
+    this.adr.advance(previous, result.state.round, result.state.match.mapName);
     this.radar.smooth(result.state);
     result.state.roundHistory = updateRoundHistory(
       previous?.roundHistory ?? [],
@@ -180,28 +211,41 @@ export class GameStore extends EventEmitter {
 
   /** Write the current snapshot immediately (shutdown path). */
   flush(): void {
-    if (!this.repository || !this.hasGsi || !this.state) return;
+    if (!this.repository) return;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
+
+    const hasSnapshot = this.hasGsi && Boolean(this.baseState);
+    const hasOverrides = Object.keys(this.match).length > 0;
+    // Mock data is never persisted. Overrides are, so pre-show setup survives
+    // a restart even before the first GSI packet arrives.
+    if (!hasSnapshot && !hasOverrides) return;
+
     this.repository.save({
       version: STATE_VERSION,
-      savedAt: Date.now(),
+      savedAt: this.lastGsiAt || Date.now(),
       // Persist the GSI-only snapshot; overrides re-apply on restore, so
       // clearing them still falls back to GSI instead of baked-in values.
-      state: this.baseState ?? this.state,
-      assignment: this.assignment,
-      adr: this.adr.snapshot(),
+      state: hasSnapshot ? this.baseState : null,
+      assignment: hasSnapshot ? this.assignment : {},
+      adr: hasSnapshot ? this.adr.snapshot() : null,
       match: this.match,
     });
   }
 
-  private restore(): void {
+  /**
+   * Load persisted overrides and, when present, the last snapshot.
+   * Returns true when a renderable snapshot was restored.
+   */
+  private restore(): boolean {
     const saved = this.repository?.load();
-    if (!saved?.state) return;
+    if (!saved) return false;
 
     this.match = saved.match ?? {};
+    if (!saved.state) return false;
+
     this.baseState = saved.state;
     this.radar.reset();
     if (!this.baseState.roundHistory) this.baseState.roundHistory = [];
@@ -213,6 +257,7 @@ export class GameStore extends EventEmitter {
     this.adr.restore(saved.adr);
     this.lastGsiAt = saved.savedAt ?? 0;
     console.log('[store] restored the last GSI snapshot from disk');
+    return true;
   }
 
   private scheduleSave(): void {
@@ -236,9 +281,9 @@ export class GameStore extends EventEmitter {
   }
 
   private tickMock(): void {
-    if (!this.state || this.source !== 'mock') return;
+    const state = this.baseState;
+    if (!state || this.source !== 'mock') return;
 
-    const state = this.state;
     this.mockElapsed += 0.5;
     state.updatedAt = Date.now();
     state.phaseEndsIn = Math.max(0, state.phaseEndsIn - 0.5);
@@ -312,6 +357,8 @@ export class GameStore extends EventEmitter {
       }
     }
 
-    this.emit('state', state);
+    // Re-render so manifest assets and match overrides stay on top of mock data.
+    this.state = this.render();
+    if (this.state) this.emit('state', this.state);
   }
 }

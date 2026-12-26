@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { HudState, Source } from '@cs2-hud/shared';
+import type { HudState, Source } from '@chudhud/shared';
 
 interface Snapshot {
   type: 'state';
@@ -14,6 +14,9 @@ export interface HudConnection {
   connected: boolean;
 }
 
+const INITIAL_RETRY_MS = 500;
+const MAX_RETRY_MS = 5000;
+
 export function useHudState(): HudConnection {
   const [state, setState] = useState<HudState | null>(null);
   const [source, setSource] = useState<Source | null>(null);
@@ -22,19 +25,24 @@ export function useHudState(): HudConnection {
   useEffect(() => {
     let socket: WebSocket | null = null;
     let retryTimer: number | undefined;
+    let retryDelay = INITIAL_RETRY_MS;
     let disposed = false;
+    let gotSocketSnapshot = false;
 
     const apply = (snapshot: Snapshot) => {
-      if (snapshot.state) setState(snapshot.state);
+      setState(snapshot.state);
       setSource(snapshot.source);
     };
 
+    // Fallback for the rare case where the first WS frame is slow; once the
+    // socket delivers its own snapshot on connect this path stands down so a
+    // late HTTP response can never overwrite a fresher WS frame.
     const loadInitial = async () => {
       try {
         const response = await fetch('/api/state', { cache: 'no-store' });
         if (!response.ok) return;
         const snapshot = (await response.json()) as Snapshot;
-        if (!disposed) apply(snapshot);
+        if (!disposed && !gotSocketSnapshot) apply(snapshot);
       } catch {
         // The server may not be up yet; the WebSocket retry loop handles it.
       }
@@ -46,15 +54,22 @@ export function useHudState(): HudConnection {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
 
-      socket.addEventListener('open', () => setConnected(true));
+      socket.addEventListener('open', () => {
+        retryDelay = INITIAL_RETRY_MS;
+        setConnected(true);
+      });
 
       socket.addEventListener('message', (event) => {
         try {
           const frame = JSON.parse(String(event.data)) as
             | Snapshot
             | { type: 'refresh' };
-          if (frame.type === 'state') apply(frame);
-          else if (frame.type === 'refresh') window.location.reload();
+          if (frame.type === 'state') {
+            gotSocketSnapshot = true;
+            apply(frame);
+          } else if (frame.type === 'refresh') {
+            window.location.reload();
+          }
         } catch {
           // Ignore malformed frames rather than taking the HUD down.
         }
@@ -62,9 +77,10 @@ export function useHudState(): HudConnection {
 
       socket.addEventListener('close', () => {
         setConnected(false);
-        if (!disposed) {
-          retryTimer = window.setTimeout(connect, 1200);
-        }
+        if (disposed) return;
+        // Exponential backoff, reset on the next successful open.
+        retryTimer = window.setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
       });
 
       socket.addEventListener('error', () => socket?.close());

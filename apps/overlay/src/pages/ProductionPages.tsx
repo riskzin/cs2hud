@@ -1,5 +1,5 @@
-import type { HudState, TeamState } from '@cs2-hud/shared';
-import { mapShortName } from '@cs2-hud/shared';
+import type { HudState, MatchFormat, TeamState } from '@chudhud/shared';
+import { mapShortName, seriesWinsNeeded } from '@chudhud/shared';
 import { TeamLogo } from '@/components/Avatar';
 import { Radar } from '@/components/Radar';
 import { useHudState } from '@/hooks/useHudState';
@@ -19,8 +19,8 @@ function useMatch() {
   return { state, ...matchSides(state) };
 }
 
-function SeriesDots({ team, format }: { team: TeamState; format: string }) {
-  const needed = format === 'BO5' ? 3 : format === 'BO3' ? 2 : 0;
+function SeriesDots({ team, format }: { team: TeamState; format: MatchFormat }) {
+  const needed = seriesWinsNeeded(format);
   if (needed === 0) return null;
   return (
     <span className="prod-dots">
@@ -38,7 +38,7 @@ function TeamSide({
 }: {
   team: TeamState;
   align: 'left' | 'right';
-  format: string;
+  format: MatchFormat;
 }) {
   return (
     <div className={`prod-team prod-team--${align}`}>

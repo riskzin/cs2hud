@@ -6,7 +6,7 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import type { HudState, TeamState } from '@cs2-hud/shared';
+import type { HudState, TeamState } from '@chudhud/shared';
 import { readableInk } from '@/lib/color';
 
 interface RadarProps {
@@ -54,15 +54,15 @@ const GRENADE_ICONS: Record<
 export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
   const entries = useMemo(
     () => [
-      ...state.teams.a.players.map((player, index) => ({
+      ...state.teams.a.players.map((player) => ({
         player,
         team: state.teams.a,
-        slot: index + 1,
+        slot: player.observerSlot + 1,
       })),
-      ...state.teams.b.players.map((player, index) => ({
+      ...state.teams.b.players.map((player) => ({
         player,
         team: state.teams.b,
-        slot: index + 1,
+        slot: player.observerSlot + 1,
       })),
     ],
     [state.teams.a, state.teams.b],
@@ -150,7 +150,8 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
     const now = performance.now();
 
     for (const { player } of entries) {
-      if (!player.radar) continue;
+      // Dead markers are frozen separately; only live markers interpolate.
+      if (!player.radar || !player.alive) continue;
 
       const { x, y } = player.radar;
       const previous = targets.get(player.steamId);
@@ -204,14 +205,21 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
   // Move markers at a constant speed between packets on every animation frame.
   useEffect(() => {
     const radarSize = 380;
-    const durationMs = 130;
+    // With reduced motion, snap straight to the target instead of gliding.
+    const durationMs = window.matchMedia('(prefers-reduced-motion: reduce)')
+      .matches
+      ? 0
+      : 130;
     let frame = 0;
 
     const animate = () => {
       const now = performance.now();
 
       for (const [id, animation] of markerAnimations.current) {
-        const t = Math.min(1, (now - animation.start) / durationMs);
+        const t =
+          durationMs === 0
+            ? 1
+            : Math.min(1, (now - animation.start) / durationMs);
         const x = animation.fromX + (animation.toX - animation.fromX) * t;
         const y = animation.fromY + (animation.toY - animation.fromY) * t;
 
@@ -222,15 +230,21 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
             y * radarSize
           }px, 0)`;
         }
+        if (t >= 1) markerAnimations.current.delete(id);
       }
 
       for (const [id, target] of targetAngles.current) {
         const current = currentAngles.current.get(id) ?? target;
         const delta = ((target - current + 540) % 360) - 180;
-        const next = (current + delta * 0.25 + 360) % 360;
+        const next =
+          durationMs === 0 || Math.abs(delta) < 0.05
+            ? target
+            : (current + delta * 0.25 + 360) % 360;
         currentAngles.current.set(id, next);
         const heading = headingRefs.current.get(id);
         if (heading) heading.style.transform = `rotate(${next}deg)`;
+        // Stop easing once converged; the next snapshot re-arms the target.
+        if (next === target) targetAngles.current.delete(id);
       }
 
       frame = requestAnimationFrame(animate);
@@ -392,21 +406,19 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
                 style={style}
                 title={player.name}
                 ref={(element) => {
-                  if (element) {
-                    markerRefs.current.set(player.steamId, element);
-                  }
+                  if (element) markerRefs.current.set(player.steamId, element);
+                  else markerRefs.current.delete(player.steamId);
                 }}
               >
                 {focused && <span className="marker-ring" />}
                 {player.radar.angle !== undefined && (
                   <span
                     className="marker-heading"
-                    style={{
-                      transform: `rotate(${player.radar.angle}deg)`,
-                    }}
                     ref={(element) => {
                       if (element) {
                         headingRefs.current.set(player.steamId, element);
+                      } else {
+                        headingRefs.current.delete(player.steamId);
                       }
                     }}
                   >
@@ -438,6 +450,7 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
               }
               ref={(element) => {
                 if (element) markerRefs.current.set('__bomb', element);
+                else markerRefs.current.delete('__bomb');
               }}
             >
               <span className="marker-bomb-pulse" />

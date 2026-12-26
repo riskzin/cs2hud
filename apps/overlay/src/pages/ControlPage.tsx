@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { MatchFormat } from '@cs2-hud/shared';
+import type { MatchFormat } from '@chudhud/shared';
 import { useHudState } from '@/hooks/useHudState';
 import { formatClock } from '@/lib/format';
 
@@ -82,6 +82,11 @@ function emptyDraft(): Draft {
 
 function asString(value: unknown): string {
   return value === undefined || value === null ? '' : String(value);
+}
+
+/** Cheap structural equality for small polled JSON snapshots. */
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 function draftFromOverrides(match: Record<string, any> | undefined): Draft {
@@ -198,12 +203,19 @@ export function ControlPage() {
         const productionBody = await production.json();
         const assetsBody = await assetsResponse.json();
         if (disposed) return;
-        setObs(productionBody.obs ?? null);
-        setAssetsInfo({
+        const nextObs: ObsStatus | null = productionBody.obs ?? null;
+        const nextAssets: AssetsInfo = {
           manifestFile: assetsBody.manifestFile,
           assetsDir: assetsBody.assetsDir,
           summary: assetsBody.summary,
-        });
+        };
+        // Only re-render when the polled data actually changed.
+        setObs((previous) =>
+          sameJson(previous, nextObs) ? previous : nextObs,
+        );
+        setAssetsInfo((previous) =>
+          sameJson(previous, nextAssets) ? previous : nextAssets,
+        );
       } catch {
         // Server restarting; the next tick retries.
       }
@@ -227,21 +239,23 @@ export function ControlPage() {
     [state],
   );
 
+  const rosterKey = roster.map(({ player }) => player.steamId).join('|');
+
   // Make sure every live player has an editable row without overwriting edits.
+  // Keyed by the roster ids so packets that change scores or HP do not re-run it.
   useEffect(() => {
-    if (roster.length === 0) return;
+    const ids = rosterKey ? rosterKey.split('|') : [];
+    if (ids.length === 0) return;
     setDraft((current) => {
-      const players = { ...current.players };
-      let changed = false;
-      for (const { player } of roster) {
-        if (!players[player.steamId]) {
-          players[player.steamId] = { ...EMPTY_PLAYER };
-          changed = true;
-        }
+      let players: Record<string, PlayerOverride> | null = null;
+      for (const steamId of ids) {
+        if (current.players[steamId]) continue;
+        players ??= { ...current.players };
+        players[steamId] = { ...EMPTY_PLAYER };
       }
-      return changed ? { ...current, players } : current;
+      return players ? { ...current, players } : current;
     });
-  }, [roster]);
+  }, [rosterKey]);
 
   const updateTeam = (id: TeamId, key: keyof TeamOverride, value: string) =>
     setDraft((current) => ({
@@ -432,7 +446,7 @@ export function ControlPage() {
     <main className="control-page">
       <header className="control-head">
         <div>
-          <div className="eyebrow">CS2 HUD · Control room</div>
+          <div className="eyebrow">ChudHUD · CS2 HUD control room</div>
           <h1>Match control</h1>
           <p>
             Identity, series and roster overrides applied on top of GSI. Empty

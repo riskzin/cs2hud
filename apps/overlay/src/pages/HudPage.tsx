@@ -1,12 +1,12 @@
 import { useMemo, type CSSProperties } from 'react';
-import type { HudState, TeamState } from '@cs2-hud/shared';
+import type { HudState, TeamState } from '@chudhud/shared';
 import { BombTimer } from '@/components/BombTimer';
 import { FocusedPlayer } from '@/components/FocusedPlayer';
 import { Radar } from '@/components/Radar';
 import { RoundHistory } from '@/components/RoundHistory';
 import { Scoreboard } from '@/components/Scoreboard';
 import { TeamStrip } from '@/components/TeamStrip';
-import { useCountdown } from '@/hooks/useCountdown';
+import { countdownValue, useNow } from '@/hooks/useCountdown';
 import { useHudState } from '@/hooks/useHudState';
 import { useStageScale } from '@/hooks/useStageScale';
 import { readIdentity, type IdentityOptions } from '@/lib/identity';
@@ -50,10 +50,12 @@ function HudStage({
   background: boolean;
   scale: number;
 }) {
-  const remaining = useCountdown(state.phaseEndsIn, state.updatedAt);
-  const bombRemaining = useCountdown(
+  const now = useNow();
+  const remaining = countdownValue(state.phaseEndsIn, state.updatedAt, now);
+  const bombRemaining = countdownValue(
     state.bomb.countdown,
     state.updatedAt,
+    now,
   );
 
   const { left, right } = matchSides(state);
@@ -116,28 +118,25 @@ function findFocusedPlayer(
   state: HudState,
   steamId?: string,
 ): { player: TeamState['players'][number]; team: TeamState } | null {
-  for (const team of [state.teams.a, state.teams.b]) {
-    const player = team.players.find((entry) => entry.steamId === steamId);
-    if (player) return { player, team };
-  }
+  const { a, b } = state.teams;
 
-  const fallback = state.teams.a.players[0] ?? state.teams.b.players[0];
-  if (!fallback) return null;
+  const inA = a.players.find((entry) => entry.steamId === steamId);
+  if (inA) return { player: inA, team: a };
+  const inB = b.players.find((entry) => entry.steamId === steamId);
+  if (inB) return { player: inB, team: b };
 
-  return {
-    player: fallback,
-    team:
-      state.teams.a.players[0] === fallback
-        ? state.teams.a
-        : state.teams.b,
-  };
+  const firstA = a.players[0];
+  if (firstA) return { player: firstA, team: a };
+  const firstB = b.players[0];
+  if (firstB) return { player: firstB, team: b };
+  return null;
 }
 
 function Waiting({ connected }: { connected: boolean }) {
   return (
     <div className="stage-root stage-root--bg">
       <div className="waiting panel">
-        <div className="waiting-kicker">CS2 HUD</div>
+        <div className="waiting-kicker">ChudHUD · CS2 HUD</div>
         <h1>{connected ? 'Waiting for game data' : 'Connecting to HUD server'}</h1>
         <p>
           {connected

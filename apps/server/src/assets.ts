@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import type { HudState } from '@cs2-hud/shared';
+import type { HudState } from '@chudhud/shared';
 
 /**
  * Local assets manifest.
@@ -163,6 +163,9 @@ export function applyAssetManifest(
   for (const [key, entry] of Object.entries(manifest.teams ?? {})) {
     if (entry.logo) teamLogos.set(key.toLowerCase(), resolveAssetUrl(entry.logo));
   }
+  const playerEntries = manifest.players ?? {};
+  const hasPlayerEntries = Object.keys(playerEntries).length > 0;
+  if (teamLogos.size === 0 && !hasPlayerEntries) return state;
 
   let next: HudState | null = null;
   const ensure = (): HudState => {
@@ -175,25 +178,29 @@ export function applyAssetManifest(
     const logo = teamKeys(team)
       .map((key) => teamLogos.get(key))
       .find((value): value is string => Boolean(value));
-
-    if (logo) {
+    if (logo && logo !== team.logo) {
       ensure().teams[id].logo = logo;
     }
   }
 
-  for (const id of ['a', 'b'] as const) {
-    const players = state.teams[id].players;
-    for (const player of players) {
-      const entry = manifest.players?.[player.steamId];
-      if (!entry) continue;
+  if (hasPlayerEntries) {
+    for (const id of ['a', 'b'] as const) {
+      const players = state.teams[id].players;
+      for (let index = 0; index < players.length; index += 1) {
+        const player = players[index];
+        const entry = playerEntries[player.steamId];
+        if (!entry) continue;
 
-      const target = ensure().teams[id].players.find(
-        (candidate) => candidate.steamId === player.steamId,
-      );
-      if (!target) continue;
+        const photo = entry.photo ? resolveAssetUrl(entry.photo) : '';
+        const cam = entry.cam ? resolveAssetUrl(entry.cam) : '';
+        const hasPhoto = Boolean(photo) && photo !== player.photo;
+        const hasCam = Boolean(cam) && cam !== player.cam;
+        if (!hasPhoto && !hasCam) continue;
 
-      if (entry.photo) target.photo = resolveAssetUrl(entry.photo);
-      if (entry.cam) target.cam = resolveAssetUrl(entry.cam);
+        const target = ensure().teams[id].players[index];
+        if (hasPhoto) target.photo = photo;
+        if (hasCam) target.cam = cam;
+      }
     }
   }
 

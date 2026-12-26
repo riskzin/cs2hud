@@ -4,13 +4,14 @@ import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
-import { gsiPayloadSchema } from '@cs2-hud/shared';
+import { gsiPayloadSchema } from '@chudhud/shared';
 import { GameStore } from './store';
 import { matchOverridesSchema } from './match';
 import { JsonStateRepository } from './persistence';
 import { SteamAvatars } from './steam';
 import { createObsClientFromEnv } from './obs';
 import { AssetLibrary } from './assets';
+import { isAllowedLocalRequest, isLoopbackBind } from './guard';
 import {
   Cs2Console,
   buildObserverStepCommand,
@@ -50,6 +51,24 @@ const cs2Console = consoleConfig
 const app = express();
 
 app.disable('x-powered-by');
+
+/*
+ * Local-only default: reject requests whose Host/Origin is not loopback so a
+ * malicious web page cannot reach the control plane via DNS rebinding. LAN
+ * mode (HOST=0.0.0.0) deliberately skips this check.
+ */
+const loopbackOnly = isLoopbackBind(HOST);
+app.use((req, res, next) => {
+  if (
+    loopbackOnly &&
+    !isAllowedLocalRequest(req.headers.host, req.headers.origin)
+  ) {
+    res.status(403).json({ ok: false, error: 'Loopback host required' });
+    return;
+  }
+  next();
+});
+
 app.use(express.json({ limit: '2mb' }));
 
 let wss: WebSocketServer | undefined;
@@ -385,6 +404,11 @@ app.post('/api/photos/steam', async (_req, res) => {
   }
 });
 
+/* Unknown API routes/methods get JSON 404s instead of the SPA fallback. */
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ ok: false, error: 'Not found' });
+});
+
 /* ------------------------------------------------------------------ *
  * Overlay build (production) and SPA fallback
  * ------------------------------------------------------------------ */
@@ -430,7 +454,7 @@ wss.on('connection', (socket) => {
 
 store.on('state', broadcast);
 store.on('source', (source: string) => {
-  console.log(`[cs2-hud] source changed to ${source}`);
+  console.log(`[chudhud] source changed to ${source}`);
 });
 
 /* ------------------------------------------------------------------ *
@@ -473,7 +497,7 @@ store.on('gsi', (raw: Record<string, any>) => {
 server.listen(PORT, HOST, () => {
   const displayHost = HOST === '0.0.0.0' ? 'localhost' : HOST;
   console.log('');
-  console.log('  CS2 HUD');
+  console.log('  ChudHUD (CS2 HUD)');
   console.log(`  Server:  http://${displayHost}:${PORT}`);
   console.log(`  HUD:     http://${displayHost}:${PORT}/hud`);
   console.log(`  Control: http://${displayHost}:${PORT}/control`);
@@ -494,14 +518,15 @@ server.listen(PORT, HOST, () => {
   );
   console.log('');
   console.log('  Dev overlay: http://localhost:5173/hud?bg=1');
-  console.log('  GSI config:  copy gamestate_integration_myhud.cfg into CS2');
+  console.log('  GSI config:  copy gamestate_integration_chudhud.cfg into CS2');
   console.log('');
 });
 
 function shutdown(): void {
-  console.log('\n[cs2-hud] shutting down');
+  console.log('\n[chudhud] shutting down');
   obs?.stop();
   store.flush();
+  for (const client of wss?.clients ?? []) client.terminate();
   wss?.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1500).unref();

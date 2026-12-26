@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { type HudState, type TeamState } from '@cs2-hud/shared';
+import { seriesWinsNeeded, type HudState, type TeamState } from '@chudhud/shared';
 import { TeamLogo } from '@/components/Avatar';
 import { readableInk, teamSurface } from '@/lib/color';
 import { formatClock, formatMoney, phaseLabel } from '@/lib/format';
@@ -20,8 +20,7 @@ export function Scoreboard({
   remaining,
   identity,
 }: ScoreboardProps) {
-  const seriesWinsNeeded =
-    state.match.format === 'BO5' ? 3 : state.match.format === 'BO3' ? 2 : 0;
+  const seriesNeeded = seriesWinsNeeded(state.match.format);
   const urgent = state.phase === 'live' && remaining <= 10;
 
   return (
@@ -31,7 +30,7 @@ export function Scoreboard({
           team={left}
           align="left"
           showLogo={identity.logos && Boolean(left.logo)}
-          seriesWinsNeeded={seriesWinsNeeded}
+          seriesWinsNeeded={seriesNeeded}
         />
 
         <div
@@ -75,7 +74,7 @@ export function Scoreboard({
           team={right}
           align="right"
           showLogo={identity.logos && Boolean(right.logo)}
-          seriesWinsNeeded={seriesWinsNeeded}
+          seriesWinsNeeded={seriesNeeded}
         />
       </div>
     </header>

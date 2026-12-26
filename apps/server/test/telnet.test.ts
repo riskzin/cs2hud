@@ -12,6 +12,7 @@ describe('sanitizePlayerName', () => {
     assert.equal(sanitizePlayerName('a"b'), 'a b');
     assert.equal(sanitizePlayerName('a\nb\r\nc'), 'a b c');
     assert.equal(sanitizePlayerName('  spaced   name  '), 'spaced name');
+    assert.equal(sanitizePlayerName('a;b\\c'), 'a b c');
   });
 
   it('bounds the length', () => {

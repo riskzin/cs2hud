@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import type { GsiPayload, HudState } from '@cs2-hud/shared';
-import { createMockState } from '@cs2-hud/shared';
+import type { GsiPayload, HudState } from '@chudhud/shared';
+import { createMockState } from '@chudhud/shared';
 import { GameStore } from '../src/store';
 import {
   JsonStateRepository,
@@ -15,7 +15,7 @@ import {
 const dirs: string[] = [];
 
 function tempFile(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'cs2-hud-state-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'chudhud-state-'));
   dirs.push(dir);
   return path.join(dir, 'state.json');
 }
@@ -84,7 +84,7 @@ describe('JsonStateRepository', () => {
   });
 
   it('creates missing parent directories', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'cs2-hud-state-'));
+    const dir = mkdtempSync(path.join(tmpdir(), 'chudhud-state-'));
     dirs.push(dir);
     const file = path.join(dir, 'nested', 'deeper', 'state.json');
     const repo = new JsonStateRepository(file);
@@ -176,5 +176,58 @@ describe('restart recovery', () => {
     });
     assert.equal(store.getState(), null);
     assert.equal(store.getSource(), 'gsi');
+  });
+
+  it('persists match overrides before any GSI packet arrives', () => {
+    const repo = new JsonStateRepository(tempFile());
+
+    const first = new GameStore({ mock: false, repository: repo });
+    first.setMatch({
+      format: 'BO3',
+      teams: { a: { name: 'Team Liquid' } },
+    });
+    first.flush();
+
+    const second = new GameStore({ mock: false, repository: repo });
+    assert.equal(second.getState(), null);
+    assert.equal(second.getMatch().format, 'BO3');
+
+    second.setGsi(packet(1, 0));
+    assert.equal(second.getState()?.teams.a.name, 'Team Liquid');
+  });
+
+  it('recovers a saved snapshot even when mock mode is on', () => {
+    const repo = new JsonStateRepository(tempFile());
+
+    const first = new GameStore({ mock: false, repository: repo });
+    first.setGsi(packet(5, 0));
+    first.flush();
+
+    const second = new GameStore({ mock: true, repository: repo });
+    assert.equal(second.getSource(), 'gsi');
+    assert.equal(second.getState()?.source, 'gsi');
+    assert.equal(second.getState()?.teams.a.name, 'AURORA');
+  });
+
+  it('applies saved overrides on top of mock data when no snapshot exists', () => {
+    const repo = new JsonStateRepository(tempFile());
+
+    const first = new GameStore({ mock: false, repository: repo });
+    first.setMatch({ teams: { a: { name: 'Team Liquid' } } });
+    first.flush();
+
+    const second = new GameStore({ mock: true, repository: repo });
+    assert.equal(second.getSource(), 'mock');
+    assert.equal(second.getState()?.source, 'mock');
+    assert.equal(second.getState()?.teams.a.name, 'Team Liquid');
+  });
+
+  it('rejects a saved state with an invalid snapshot shape', () => {
+    const repo = new JsonStateRepository(tempFile());
+    repo.save({
+      ...record(createMockState()),
+      state: { round: 1 } as never,
+    });
+    assert.equal(repo.load(), null);
   });
 });
