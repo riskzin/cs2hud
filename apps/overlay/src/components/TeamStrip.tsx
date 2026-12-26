@@ -34,6 +34,9 @@ export const TeamStrip = memo(function TeamStrip({
     }),
     { smoke: 0, flash: 0, he: 0, molotov: 0, decoy: 0 },
   );
+  const hasUtility =
+    utility.smoke + utility.flash + utility.he + utility.molotov + utility.decoy >
+    0;
 
   return (
     <section
@@ -52,9 +55,11 @@ export const TeamStrip = memo(function TeamStrip({
         <span className={`side-pill side-pill--${team.side.toLowerCase()}`}>
           {team.side}
         </span>
-        <span className="strip-utility">
-          <UtilityPips grenades={utility} />
-        </span>
+        {hasUtility && (
+          <span className="strip-utility">
+            <UtilityPips grenades={utility} />
+          </span>
+        )}
         <span className="strip-money">${formatMoney(team.money)}</span>
       </div>
 
@@ -84,6 +89,14 @@ function PlayerRow({
   const primary = player.weapons[0];
   const hasPortrait = Boolean(player.photo);
   const health = Math.max(0, Math.min(100, player.health));
+  const showBadges =
+    player.hasDefuseKit ||
+    player.grenades.smoke +
+      player.grenades.flash +
+      player.grenades.he +
+      player.grenades.molotov +
+      player.grenades.decoy >
+      0;
 
   return (
     <div
@@ -156,14 +169,16 @@ function PlayerRow({
             )}
           </span>
 
-          <span className="player-badges">
-            <UtilityPips grenades={player.grenades} />
-            {player.hasDefuseKit && (
-              <span className="player-kit" title="Defuse kit">
-                <DefuseIcon size={12} />
-              </span>
-            )}
-          </span>
+          {showBadges && (
+            <span className="player-badges">
+              <UtilityPips grenades={player.grenades} />
+              {player.hasDefuseKit && (
+                <span className="player-kit" title="Defuse kit">
+                  <DefuseIcon size={12} />
+                </span>
+              )}
+            </span>
+          )}
         </div>
       </div>
 
