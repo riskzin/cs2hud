@@ -620,6 +620,32 @@ describe('overtime and map changes', () => {
     assert.equal(state.maxRounds, 24);
   });
 
+  it('falls back to the previous or default maxRounds when num_rounds is zero', () => {
+    const withPlayer = (options: PacketOptions = {}) =>
+      packet({
+        ...options,
+        players: [player('p1', 'p1', 'CT')],
+      });
+
+    const zero = withPlayer({ round: 3, numRounds: 0 });
+    zero.map = { ...(zero.map as Raw), num_rounds: 0 };
+    assert.equal(normalizeGsi(zero, null).state.maxRounds, 24);
+
+    const stringZero = withPlayer({ round: 3 });
+    stringZero.map = { ...(stringZero.map as Raw), num_rounds: '0' };
+    assert.equal(normalizeGsi(stringZero, null).state.maxRounds, 24);
+
+    const previous = normalizeGsi(
+      withPlayer({ round: 3, numRounds: 30 }),
+      null,
+    ).state;
+    assert.equal(previous.maxRounds, 30);
+    assert.equal(normalizeGsi(zero, previous).state.maxRounds, 30);
+
+    const positive = withPlayer({ round: 3, numRounds: 16 });
+    assert.equal(normalizeGsi(positive, null).state.maxRounds, 16);
+  });
+
   it('counts the display round from zero-based map.round', () => {
     const live = normalizeGsi(packet({ round: 0, phase: 'live' }), null);
     assert.equal(live.state.round, 1, 'raw 0 live is round 1');

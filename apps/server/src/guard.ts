@@ -22,42 +22,104 @@ export function isLoopbackBind(host: string): boolean {
   return LOOPBACK_HOSTNAMES.has(host.toLowerCase());
 }
 
-function hostnameOfHostHeader(hostHeader: string): string | null {
+interface HostAuthority {
+  hostname: string;
+  port: string | undefined;
+}
+
+interface ParsedOrigin {
+  protocol: 'http:' | 'https:';
+  hostname: string;
+  port: string;
+  explicitPort: boolean;
+}
+
+function parseHostAuthority(hostHeader: string): HostAuthority | null {
   const value = hostHeader.trim().toLowerCase();
   if (!value) return null;
   if (value.startsWith('[')) {
     const end = value.indexOf(']');
-    return end > 0 ? value.slice(1, end) : null;
+    if (end <= 0) return null;
+    const hostname = value.slice(1, end);
+    const rest = value.slice(end + 1);
+    if (!rest) return { hostname, port: undefined };
+    if (!rest.startsWith(':')) return null;
+    const port = rest.slice(1);
+    if (!/^\d+$/.test(port)) return null;
+    return { hostname, port };
   }
-  return value.split(':')[0];
+  const colon = value.indexOf(':');
+  if (colon === -1) return { hostname: value, port: undefined };
+  if (value.indexOf(':', colon + 1) !== -1) return null;
+  const hostname = value.slice(0, colon);
+  const port = value.slice(colon + 1);
+  if (!hostname || !/^\d+$/.test(port)) return null;
+  return { hostname, port };
 }
 
-function hostnameOfOrigin(origin: string): string | null {
+function parseOrigin(origin: string): ParsedOrigin | null {
   try {
-    const hostname = new URL(origin).hostname.toLowerCase();
-    return hostname.startsWith('[') && hostname.endsWith(']')
-      ? hostname.slice(1, -1)
-      : hostname;
+    const url = new URL(origin);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    const rawHostname = url.hostname.toLowerCase();
+    const hostname = normalizeHostname(
+      rawHostname.startsWith('[') && rawHostname.endsWith(']')
+        ? rawHostname.slice(1, -1)
+        : rawHostname,
+    );
+    if (!hostname) return null;
+    return {
+      protocol: url.protocol,
+      hostname,
+      port: url.port || (url.protocol === 'https:' ? '443' : '80'),
+      explicitPort: url.port !== '',
+    };
   } catch {
     return null;
   }
 }
 
+function originMatchesHost(origin: ParsedOrigin, host: HostAuthority): boolean {
+  if (origin.hostname !== normalizeHostname(host.hostname)) return false;
+  if (host.port !== undefined) return origin.port === host.port;
+  // A Host without a port refers to the scheme's default port (80 or 443).
+  return !origin.explicitPort;
+}
+
+function originMatchesAllowed(
+  allowed: ParsedOrigin,
+  origin: ParsedOrigin,
+): boolean {
+  return (
+    allowed.protocol === origin.protocol &&
+    allowed.hostname === origin.hostname &&
+    allowed.port === origin.port
+  );
+}
+
 /**
  * True when the Host and (optional) Origin headers both point at loopback.
- * Missing headers are allowed; malformed ones are rejected.
+ * Missing headers are allowed; malformed ones and port mismatches are rejected.
  */
 export function isAllowedLocalRequest(
   hostHeader: string | undefined,
   originHeader: string | undefined,
 ): boolean {
+  let host: HostAuthority | undefined;
   if (hostHeader !== undefined) {
-    const hostname = hostnameOfHostHeader(hostHeader);
-    if (!hostname || !LOOPBACK_HOSTNAMES.has(hostname)) return false;
+    const parsedHost = parseHostAuthority(hostHeader);
+    if (
+      !parsedHost ||
+      !LOOPBACK_HOSTNAMES.has(normalizeHostname(parsedHost.hostname))
+    ) {
+      return false;
+    }
+    host = parsedHost;
   }
   if (originHeader !== undefined) {
-    const hostname = hostnameOfOrigin(originHeader);
-    if (!hostname || !LOOPBACK_HOSTNAMES.has(hostname)) return false;
+    const origin = parseOrigin(originHeader);
+    if (!origin || !LOOPBACK_HOSTNAMES.has(origin.hostname)) return false;
+    if (host && !originMatchesHost(origin, host)) return false;
   }
   return true;
 }
@@ -131,16 +193,33 @@ function toHostnameSet(
     const trimmed = value.trim().toLowerCase();
     if (!trimmed) continue;
     if (trimmed.includes('://')) {
-      try {
-        result.add(normalizeHostname(new URL(trimmed).hostname));
-      } catch {
-        // Ignore malformed allowlist entries.
-      }
+      const origin = parseOrigin(trimmed);
+      if (origin) result.add(origin.hostname);
       continue;
     }
     result.add(normalizeHostname(trimmed));
   }
   return result;
+}
+
+function toAllowedOriginSet(values: Iterable<string> | undefined): {
+  hostnames: Set<string>;
+  origins: ParsedOrigin[];
+} {
+  const hostnames = new Set<string>();
+  const origins: ParsedOrigin[] = [];
+  for (const value of values ?? []) {
+    const trimmed = value.trim().toLowerCase();
+    if (!trimmed) continue;
+    if (trimmed.includes('://')) {
+      const origin = parseOrigin(trimmed);
+      if (origin) origins.push(origin);
+      continue;
+    }
+    const hostname = normalizeHostname(trimmed);
+    if (hostname) hostnames.add(hostname);
+  }
+  return { hostnames, origins };
 }
 
 export interface RequestGuardInput {
@@ -152,9 +231,12 @@ export interface RequestGuardInput {
   remoteAddress?: string;
   /** True when the server is bound to a loopback address. */
   loopbackOnly: boolean;
-  /** Extra allowed hostnames or origins (`ALLOWED_HOSTS`). */
+  /** Extra allowed hostnames or URLs (`ALLOWED_HOSTS`). */
   allowedHosts?: Iterable<string>;
-  /** Extra allowed origin hostnames/origins (`ALLOWED_ORIGINS`). */
+  /**
+   * Extra allowed origins (`ALLOWED_ORIGINS`): bare hostnames match any port
+   * and http(s) scheme; full URLs match scheme, hostname and port exactly.
+   */
   allowedOrigins?: Iterable<string>;
   /** Optional shared control token (`CONTROL_TOKEN`). */
   controlToken?: string;
@@ -169,13 +251,50 @@ export interface RequestGuardDecision {
   error?: string;
 }
 
+export interface GsiConfigAccessInput {
+  remoteAddress?: string;
+  gsiTokenConfigured: boolean;
+  controlToken?: string;
+  presentedToken?: string;
+}
+
+/**
+ * `/api/gsi/config` embeds GSI_TOKEN in the generated config. Loopback reads
+ * stay available; non-loopback reads need CONTROL_TOKEN while GSI_TOKEN is set.
+ */
+export function evaluateGsiConfigAccess(
+  input: GsiConfigAccessInput,
+): RequestGuardDecision {
+  if (!input.gsiTokenConfigured || isLoopbackAddress(input.remoteAddress)) {
+    return { ok: true };
+  }
+  if (
+    input.controlToken &&
+    isAuthorizedControlToken(input.presentedToken, input.controlToken)
+  ) {
+    return { ok: true };
+  }
+  return input.controlToken
+    ? {
+        ok: false,
+        status: 401,
+        error: 'Control token required (x-control-token header or ?token=)',
+      }
+    : {
+        ok: false,
+        status: 403,
+        error: 'GSI config is only available on loopback while GSI_TOKEN is set',
+      };
+}
+
 /**
  * Unified request guard used for HTTP requests and WebSocket upgrades.
  *
  * - Host must be loopback, the bind host / allowlist, or (in LAN mode) an IP
  *   literal, which blocks DNS-rebinding hostnames in every mode.
  * - Framing/embedding fetch destinations and cross-site requests are rejected.
- * - A present Origin must be same-host, an allowed host or an allowed origin.
+ * - A present Origin must match the request host and port, or an origin in
+ *   ALLOWED_ORIGINS (bare hostnames allow any port; full URLs match exactly).
  * - Non-loopback unsafe methods need the control token when one is configured.
  */
 export function evaluateRequest(input: RequestGuardInput): RequestGuardDecision {
@@ -185,14 +304,12 @@ export function evaluateRequest(input: RequestGuardInput): RequestGuardDecision 
     error,
   });
 
-  const hostname = input.hostHeader
-    ? hostnameOfHostHeader(input.hostHeader)
-    : null;
-  if (!hostname) return fail(403, 'Host header required');
+  const host = input.hostHeader ? parseHostAuthority(input.hostHeader) : null;
+  if (!host) return fail(403, 'Host header required');
 
-  const normalizedHost = normalizeHostname(hostname);
+  const normalizedHost = normalizeHostname(host.hostname);
   const extraHosts = toHostnameSet(input.allowedHosts);
-  const extraOrigins = toHostnameSet(input.allowedOrigins);
+  const extraOrigins = toAllowedOriginSet(input.allowedOrigins);
   const hostAllowed =
     LOOPBACK_HOSTNAMES.has(normalizedHost) ||
     extraHosts.has(normalizedHost) ||
@@ -210,15 +327,15 @@ export function evaluateRequest(input: RequestGuardInput): RequestGuardDecision 
   }
 
   if (input.originHeader !== undefined) {
-    const originHost = hostnameOfOrigin(input.originHeader);
-    if (!originHost) return fail(403, 'Origin not allowed');
-    const normalizedOrigin = normalizeHostname(originHost);
-    const sameHost = normalizedOrigin === normalizedHost;
-    if (
-      !sameHost &&
-      !extraHosts.has(normalizedOrigin) &&
-      !extraOrigins.has(normalizedOrigin)
-    ) {
+    const origin = parseOrigin(input.originHeader);
+    if (!origin) return fail(403, 'Origin not allowed');
+    const sameHost = originMatchesHost(origin, host);
+    const allowedOrigin =
+      extraOrigins.hostnames.has(origin.hostname) ||
+      extraOrigins.origins.some((allowed) =>
+        originMatchesAllowed(allowed, origin),
+      );
+    if (!sameHost && !allowedOrigin) {
       return fail(403, 'Origin not allowed');
     }
   }

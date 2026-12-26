@@ -34,6 +34,7 @@ import {
   installGsiConfig,
 } from './gsi-install';
 import {
+  evaluateGsiConfigAccess,
   evaluateRequest,
   isAuthorizedGsiToken,
   isLoopbackBind,
@@ -824,7 +825,22 @@ function gsiInstallOptions() {
   };
 }
 
-app.get('/api/gsi/config', async (_req, res) => {
+app.get('/api/gsi/config', async (req, res) => {
+  const presentedToken = presentedControlToken(req);
+  const access = evaluateGsiConfigAccess({
+    remoteAddress: req.socket.remoteAddress,
+    gsiTokenConfigured: Boolean(GSI_TOKEN),
+    ...(CONTROL_TOKEN ? { controlToken: CONTROL_TOKEN } : {}),
+    ...(presentedToken !== undefined ? { presentedToken } : {}),
+  });
+  if (!access.ok) {
+    res.status(access.status ?? 403).json({
+      ok: false,
+      error: access.error ?? 'Forbidden',
+    });
+    return;
+  }
+
   try {
     const cfg = await buildGsiConfig(gsiInstallOptions());
     res.json({

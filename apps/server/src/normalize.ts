@@ -727,10 +727,11 @@ export function normalizeGsi(
    * round is over or the map is in gameover (the counter already advanced).
    */
   const rawMapRound = optionalNum(rawMap.round);
-  const maxRounds = Math.max(
-    1,
-    num(rawMap.num_rounds, previous?.maxRounds ?? 24),
-  );
+  const rawMaxRounds = optionalNum(rawMap.num_rounds);
+  const maxRounds =
+    rawMaxRounds !== undefined && rawMaxRounds > 0
+      ? Math.max(1, Math.floor(rawMaxRounds))
+      : Math.max(1, previous?.maxRounds ?? 24);
   const phaseSource = str(
     rawPhase.phase,
     str(rawRound.phase, str(rawMap.phase, '')),

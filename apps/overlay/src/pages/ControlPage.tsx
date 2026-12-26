@@ -95,6 +95,27 @@ function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** Parse a JSON response and turn non-2xx responses into readable errors. */
+async function responseJson(response: Response): Promise<Record<string, any>> {
+  let body: Record<string, any> | null = null;
+  try {
+    body = (await response.json()) as Record<string, any>;
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    const issues = Array.isArray(body?.issues)
+      ? body.issues
+          .map((issue: any) => `${issue.path?.join('.')}: ${issue.message}`)
+          .join('; ')
+      : '';
+    throw new Error(
+      issues || body?.error || `Request failed (HTTP ${response.status})`,
+    );
+  }
+  return body ?? {};
+}
+
 function draftFromOverrides(match: Record<string, any> | undefined): Draft {
   const draft = emptyDraft();
   if (!match) return draft;
@@ -197,10 +218,25 @@ export function ControlPage() {
   const [assetsInfo, setAssetsInfo] = useState<AssetsInfo | null>(null);
 
   useEffect(() => {
-    fetch('/api/match')
-      .then((response) => response.json())
-      .then((body) => setDraft(draftFromOverrides(body.match)))
-      .catch(() => setError('Could not load match overrides'));
+    let disposed = false;
+    const load = async () => {
+      try {
+        const body = await responseJson(await fetch('/api/match'));
+        if (!disposed) setDraft(draftFromOverrides(body.match));
+      } catch (cause) {
+        if (!disposed) {
+          setError(
+            cause instanceof Error
+              ? `Could not load match overrides: ${cause.message}`
+              : 'Could not load match overrides',
+          );
+        }
+      }
+    };
+    void load();
+    return () => {
+      disposed = true;
+    };
   }, []);
 
   // Poll OBS lightly; scene changes usually happen through this page anyway.
@@ -212,6 +248,7 @@ export function ControlPage() {
           fetch('/api/production'),
           fetch('/api/assets'),
         ]);
+        if (!production.ok || !assetsResponse.ok) return;
         const productionBody = await production.json();
         const assetsBody = await assetsResponse.json();
         if (disposed) return;
@@ -307,18 +344,13 @@ export function ControlPage() {
     setError(null);
     setMessage(null);
     try {
-      const response = await fetch('/api/match', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cleanDraft(draft)),
-      });
-      const body = await response.json();
-      if (!response.ok) {
-        const issues = (body.issues ?? [])
-          .map((issue: any) => `${issue.path?.join('.')}: ${issue.message}`)
-          .join('; ');
-        throw new Error(issues || body.error || 'Save failed');
-      }
+      const body = await responseJson(
+        await fetch('/api/match', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cleanDraft(draft)),
+        }),
+      );
       setDraft(draftFromOverrides(body.match));
       setMessage('Saved. The overlay picked up the changes.');
     } catch (cause) {
@@ -333,12 +365,17 @@ export function ControlPage() {
     setError(null);
     setMessage(null);
     try {
-      const response = await fetch('/api/match', { method: 'DELETE' });
-      const body = await response.json();
+      const body = await responseJson(
+        await fetch('/api/match', { method: 'DELETE' }),
+      );
       setDraft(draftFromOverrides(body.match));
       setMessage('Overrides cleared; the overlay renders GSI again.');
-    } catch {
-      setError('Could not clear overrides');
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? `Could not clear overrides: ${cause.message}`
+          : 'Could not clear overrides',
+      );
     } finally {
       setSaving(false);
     }
@@ -347,24 +384,29 @@ export function ControlPage() {
   const refreshOverlays = async () => {
     setError(null);
     try {
-      const response = await fetch('/api/refresh', { method: 'POST' });
-      const body = await response.json();
+      const body = await responseJson(
+        await fetch('/api/refresh', { method: 'POST' }),
+      );
       setMessage(`Refresh sent to ${body.refreshed ?? 0} overlay(s).`);
-    } catch {
-      setError('Could not refresh overlays');
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? `Could not refresh overlays: ${cause.message}`
+          : 'Could not refresh overlays',
+      );
     }
   };
 
   const switchScene = async (scene: string) => {
     setError(null);
     try {
-      const response = await fetch('/api/production/scene', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scene }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Scene switch failed');
+      const body = await responseJson(
+        await fetch('/api/production/scene', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scene }),
+        }),
+      );
       setObs(body.obs ?? null);
       setMessage(`OBS scene: ${scene}`);
     } catch (cause) {
@@ -375,13 +417,13 @@ export function ControlPage() {
   const focusObserver = async (steamId: string) => {
     setError(null);
     try {
-      const response = await fetch('/api/observer/focus', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ steamId }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Focus failed');
+      const body = await responseJson(
+        await fetch('/api/observer/focus', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ steamId }),
+        }),
+      );
       const echo = String(body.output ?? '').split('\n')[0];
       setMessage(`Observer → ${body.player}${echo ? ` · ${echo}` : ''}`);
     } catch (cause) {
@@ -392,13 +434,13 @@ export function ControlPage() {
   const stepObserver = async (direction: 'next' | 'prev') => {
     setError(null);
     try {
-      const response = await fetch('/api/observer/step', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ direction }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Observer step failed');
+      await responseJson(
+        await fetch('/api/observer/step', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ direction }),
+        }),
+      );
       setMessage(`Observer ${direction}`);
     } catch (cause) {
       setError(
@@ -410,9 +452,9 @@ export function ControlPage() {
   const reloadAssets = async () => {
     setError(null);
     try {
-      const response = await fetch('/api/assets/reload', { method: 'POST' });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Reload failed');
+      const body = await responseJson(
+        await fetch('/api/assets/reload', { method: 'POST' }),
+      );
       setAssetsInfo({
         manifestFile: body.manifestFile,
         assetsDir: body.assetsDir ?? assetsInfo?.assetsDir ?? '',

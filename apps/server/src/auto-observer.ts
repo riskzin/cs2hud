@@ -304,6 +304,9 @@ export class AutoObserver {
 
   /** Feed a new normalized snapshot; returns the updated status. */
   async update(state: HudState): Promise<AutoObserverSnapshot> {
+    // Mock data is for design/preview only; never rank or send CS2 commands for it.
+    if (state.source === 'mock') return this.snapshot();
+
     const now = this.now();
     const focus = state.focusSteamId;
     this.focus = focus;

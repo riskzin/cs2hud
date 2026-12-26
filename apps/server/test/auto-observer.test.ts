@@ -11,6 +11,7 @@ import {
 
 function cleanState(): HudState {
   const state = createMockState();
+  state.source = 'gsi';
   state.phase = 'live';
   state.round = 10;
   state.bomb = { state: 'carried', countdown: 0 };
@@ -421,6 +422,29 @@ describe('AutoObserver controller', () => {
     const none = await observer.acceptSuggestion();
     assert.equal(none.ok, false);
     assert.equal(none.status, 409);
+  });
+
+  it('ignores mock states and never sends observer commands for them', async () => {
+    const { observer, sent, advance } = setup({
+      enabled: true,
+      mode: 'auto',
+      minDwellMs: 0,
+      cooldownMs: 0,
+    });
+    const state = createMockState();
+    state.focusSteamId = undefined;
+    playerIndex(state, 'b', 1).roundKills = 3;
+
+    const snapshot = await observer.update(state);
+    assert.equal(state.source, 'mock');
+    assert.equal(snapshot.suggestion, null);
+    assert.equal(snapshot.switches, 0);
+    assert.deepEqual(sent, []);
+
+    advance(10_000);
+    await observer.update(state);
+    assert.deepEqual(sent, []);
+    assert.equal((await observer.acceptSuggestion()).ok, false);
   });
 
   it('merges partial config updates and can disable auto mode', async () => {

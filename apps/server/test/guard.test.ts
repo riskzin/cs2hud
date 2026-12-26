@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  evaluateGsiConfigAccess,
   evaluateRequest,
   isAllowedLocalRequest,
   isAuthorizedControlToken,
@@ -40,6 +41,21 @@ describe('local request guard', () => {
     );
     assert.equal(isAllowedLocalRequest('127.0.0.1:31982', 'null'), false);
     assert.equal(isAllowedLocalRequest('[::1', undefined), false);
+  });
+
+  it('rejects same-host origins on a different port', () => {
+    assert.equal(
+      isAllowedLocalRequest('127.0.0.1:31982', 'http://127.0.0.1:8080'),
+      false,
+    );
+    assert.equal(
+      isAllowedLocalRequest('localhost:31982', 'http://localhost:5173'),
+      false,
+    );
+    assert.equal(
+      isAllowedLocalRequest('127.0.0.1:31982', 'http://127.0.0.1:31982'),
+      true,
+    );
   });
 });
 
@@ -162,9 +178,22 @@ describe('evaluateRequest unified guard', () => {
     );
   });
 
-  it('checks Origin against the request host and allowlists', () => {
+  it('checks Origin against the request host and port', () => {
+    assert.equal(
+      evaluateRequest({ ...local, originHeader: 'http://127.0.0.1:31982' }).ok,
+      true,
+    );
     assert.equal(
       evaluateRequest({ ...local, originHeader: 'http://127.0.0.1:5173' }).ok,
+      false,
+      'same hostname on another port is a different origin',
+    );
+    assert.equal(
+      evaluateRequest({
+        ...local,
+        hostHeader: 'localhost:31982',
+        originHeader: 'http://localhost:31982',
+      }).ok,
       true,
     );
     assert.equal(
@@ -173,7 +202,7 @@ describe('evaluateRequest unified guard', () => {
         hostHeader: 'localhost:31982',
         originHeader: 'http://localhost:5173',
       }).ok,
-      true,
+      false,
     );
     assert.equal(
       evaluateRequest({ ...local, originHeader: 'http://evil.example' }).ok,
@@ -199,6 +228,23 @@ describe('evaluateRequest unified guard', () => {
         allowedOrigins: ['192.168.1.9'],
       }).ok,
       true,
+    );
+    assert.equal(
+      evaluateRequest({
+        ...lan,
+        originHeader: 'http://192.168.1.9:8080',
+        allowedOrigins: ['http://192.168.1.9:8080'],
+      }).ok,
+      true,
+    );
+    assert.equal(
+      evaluateRequest({
+        ...lan,
+        originHeader: 'http://192.168.1.9:8080',
+        allowedOrigins: ['http://192.168.1.9:9090'],
+      }).ok,
+      false,
+      'a full allowed origin must match the port exactly',
     );
   });
 
@@ -231,5 +277,59 @@ describe('evaluateRequest unified guard', () => {
       true,
     );
     assert.equal(evaluateRequest({ ...request, path: '/gsi' }).ok, true);
+  });
+});
+
+describe('GSI config access guard', () => {
+  const remote = {
+    remoteAddress: '192.168.1.50',
+    gsiTokenConfigured: true,
+  };
+
+  it('allows loopback reads and reads without a configured GSI token', () => {
+    assert.equal(
+      evaluateGsiConfigAccess({ ...remote, remoteAddress: '127.0.0.1' }).ok,
+      true,
+    );
+    assert.equal(
+      evaluateGsiConfigAccess({
+        remoteAddress: '192.168.1.50',
+        gsiTokenConfigured: false,
+      }).ok,
+      true,
+    );
+  });
+
+  it('denies non-loopback reads while GSI_TOKEN is set', () => {
+    const denied = evaluateGsiConfigAccess(remote);
+    assert.equal(denied.ok, false);
+    assert.equal(denied.status, 403);
+    assert.match(denied.error ?? '', /loopback/);
+  });
+
+  it('requires the matching CONTROL_TOKEN on non-loopback reads', () => {
+    const missing = evaluateGsiConfigAccess({
+      ...remote,
+      controlToken: 'secret',
+    });
+    assert.equal(missing.ok, false);
+    assert.equal(missing.status, 401);
+
+    const wrong = evaluateGsiConfigAccess({
+      ...remote,
+      controlToken: 'secret',
+      presentedToken: 'nope',
+    });
+    assert.equal(wrong.ok, false);
+    assert.equal(wrong.status, 401);
+
+    assert.equal(
+      evaluateGsiConfigAccess({
+        ...remote,
+        controlToken: 'secret',
+        presentedToken: 'secret',
+      }).ok,
+      true,
+    );
   });
 });
