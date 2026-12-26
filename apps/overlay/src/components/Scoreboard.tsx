@@ -99,7 +99,7 @@ export function Scoreboard({
       {leftProb !== undefined && (
         <div
           className="firepower"
-          aria-label={`Firepower: ${left.shortName} ${leftPct} percent, ${right.shortName} ${100 - leftPct} percent`}
+          aria-label={`Win probability: ${left.shortName} ${leftPct} percent, ${right.shortName} ${100 - leftPct} percent`}
         >
           <div className="firepower-bar">
             <span

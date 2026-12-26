@@ -43,13 +43,9 @@ export const FocusedPlayer = memo(function FocusedPlayer({
 
       <div className="focused-vitals">
         <span
-          className="focused-hp"
-          style={{
-            color:
-              player.alive && player.health <= 25
-                ? healthColor(player.health)
-                : undefined,
-          }}
+          className={`focused-hp ${
+            player.alive && player.health <= 25 ? 'is-low' : ''
+          }`}
         >
           {player.alive ? player.health : <SkullIcon size={26} />}
         </span>

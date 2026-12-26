@@ -5,16 +5,18 @@
     'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif;
 
   --text-1: rgba(255, 255, 255, 0.95);
-  --text-2: rgba(235, 235, 245, 0.64);
-  --text-3: rgba(235, 235, 245, 0.38);
+  --text-2: rgba(235, 235, 245, 0.68);
+  --text-3: rgba(235, 235, 245, 0.56);
   --line: rgba(255, 255, 255, 0.07);
   --line-strong: rgba(255, 255, 255, 0.12);
   --hairline: rgba(255, 255, 255, 0.1);
 
   --panel: #101116;
   --panel-2: rgba(255, 255, 255, 0.045);
-  --material: rgba(17, 18, 23, 0.68);
-  --material-solid: rgba(17, 18, 23, 0.86);
+  /* Dense enough to stay readable over bright gameplay: a transparent OBS
+     browser source cannot blur the CS2 capture behind it. */
+  --material: rgba(17, 18, 23, 0.85);
+  --material-solid: rgba(17, 18, 23, 0.93);
   --blur: blur(20px) saturate(140%);
   --shadow-soft: 0 12px 30px rgba(0, 0, 0, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -266,14 +268,20 @@ a {
 }
 
 .score-event {
-  height: 14px;
-  margin-bottom: 8px;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto 8px;
+  padding: 3px 12px;
   overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(10, 11, 16, 0.7);
   color: var(--text-2);
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
   line-height: 14px;
   text-align: center;
   text-overflow: ellipsis;
@@ -344,7 +352,7 @@ a {
 .team-alive {
   color: var(--text-2);
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   letter-spacing: 0;
@@ -360,7 +368,7 @@ a {
 .team-econ {
   color: var(--text-2);
   font-family: var(--font-ui);
-  font-size: 10.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   letter-spacing: 0;
@@ -375,7 +383,7 @@ a {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.3);
 }
 
 .series-dots i.is-won {
@@ -412,7 +420,7 @@ a {
 .round-label {
   color: var(--text-3);
   font-family: var(--font-ui);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -439,9 +447,9 @@ a {
 .phase {
   color: var(--text-3);
   font-family: var(--font-ui);
-  font-size: 8.5px;
+  font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -470,17 +478,18 @@ a {
 
 .firepower-bar {
   display: flex;
-  height: 4px;
+  height: 5px;
   margin: 0 2px;
   overflow: hidden;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  background: rgba(4, 6, 10, 0.6);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
 .firepower-bar span {
   display: block;
   height: 100%;
-  transition: width 0.35s ease;
+  transition: width 0.2s ease;
 }
 
 .firepower-bar span + span {
@@ -491,27 +500,32 @@ a {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 5px;
-  color: var(--text-3);
+  width: fit-content;
+  margin: 5px auto 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(10, 11, 16, 0.66);
+  color: rgba(235, 235, 245, 0.88);
   font-family: var(--font-ui);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  letter-spacing: 0.07em;
-  line-height: 1;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
   text-transform: uppercase;
-  gap: 8px;
+  gap: 7px;
 }
 
 .firepower-caption b {
-  color: var(--text-3);
+  color: rgba(235, 235, 245, 0.68);
   font-weight: 600;
 }
 
 .firepower-caption em {
-  font-size: 10px;
+  font-size: 11.5px;
   font-style: normal;
   font-weight: 600;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
 }
 
 /* ------------------------------------------------------------------ *
@@ -520,7 +534,7 @@ a {
 
 .bomb-timer {
   position: absolute;
-  top: 146px;
+  top: 164px;
   left: 50%;
   z-index: 9;
   display: flex;
@@ -626,7 +640,7 @@ a {
 
 .round-history {
   position: absolute;
-  top: 146px;
+  top: 164px;
   left: 50%;
   z-index: 9;
   min-width: 380px;
@@ -733,7 +747,7 @@ a {
   backdrop-filter: blur(8px);
   color: var(--text-1);
   font-family: var(--font-ui);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.05em;
   line-height: 1;
@@ -752,7 +766,7 @@ a {
   margin-left: 5px;
   color: var(--text-2);
   font-family: var(--font-ui);
-  font-size: 9px;
+  font-size: 10px;
   font-style: normal;
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -797,7 +811,7 @@ a {
   );
   color: var(--text-2);
   font-family: var(--font-ui);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -819,7 +833,7 @@ a {
 
 .radar-site-legend {
   margin-left: auto;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .radar-layer {
@@ -1197,7 +1211,7 @@ a {
 .strip-head .util-pip em {
   right: -2px;
   bottom: -3px;
-  font-size: 7px;
+  font-size: 8px;
 }
 
 .strip-money {
@@ -1235,15 +1249,37 @@ a {
 }
 
 .player-row.is-focused {
-  background: rgba(255, 255, 255, 0.065);
+  background: rgba(255, 255, 255, 0.1);
 }
 
+/* 3px team accent bar so the focused row is a non-colour-only cue. */
+.player-row.is-focused::before {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  z-index: 3;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--team-color);
+  content: '';
+}
+
+.team-strip--right .player-row.is-focused::before {
+  right: 0;
+  left: auto;
+  border-radius: 2px 0 0 2px;
+}
+
+/* Dead players dim explicitly instead of a 40% group opacity: names, money
+   and KDA stay readable over bright gameplay while still reading as "out". */
 .player-row.is-dead .player-main {
-  opacity: 0.4;
+  opacity: 0.78;
 }
 
 .player-row.is-dead .player-hp {
   opacity: 1;
+  color: var(--text-2);
 }
 
 .player-portrait {
@@ -1301,7 +1337,7 @@ a {
   flex: none;
   color: var(--text-3);
   font-family: var(--font-ui);
-  font-size: 9px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
@@ -1327,7 +1363,7 @@ a {
   overflow: hidden;
   color: var(--text-3);
   font-family: var(--font-ui);
-  font-size: 10px;
+  font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1362,7 +1398,7 @@ a {
 .player-hp {
   display: inline-flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   min-width: 26px;
   color: var(--text-1);
   font-family: var(--font-display);
@@ -1370,6 +1406,18 @@ a {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 1;
+}
+
+/* Low HP: keep the numeral white and back it with a red chip + red health
+   line instead of red-on-glass text (which fails contrast over bright play). */
+.player-hp.is-low {
+  min-width: 0;
+  margin-left: -5px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: rgba(255, 69, 58, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(255, 69, 58, 0.55);
+  color: #fff;
 }
 
 .player-armor {
@@ -1423,7 +1471,7 @@ a {
   bottom: 0;
   left: 0;
   z-index: 2;
-  height: 2px;
+  height: 3px;
   background: rgba(255, 255, 255, 0.04);
   pointer-events: none;
 }
@@ -1431,7 +1479,7 @@ a {
 .player-hpbar i {
   display: block;
   height: 100%;
-  transition: width 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* Right strip mirror */
@@ -1556,12 +1604,20 @@ a {
   line-height: 1;
 }
 
+.focused-hp.is-low {
+  padding: 1px 6px;
+  border-radius: 7px;
+  background: rgba(255, 69, 58, 0.24);
+  box-shadow: inset 0 0 0 1px rgba(255, 69, 58, 0.55);
+  color: #fff;
+}
+
 .focused-armor {
   display: flex;
   align-items: center;
   color: var(--text-2);
   font-family: var(--font-ui);
-  font-size: 9.5px;
+  font-size: 10.5px;
   gap: 3px;
 }
 
@@ -1587,7 +1643,7 @@ a {
   margin-top: 2px;
   color: var(--text-3);
   font-family: var(--font-ui);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1618,7 +1674,7 @@ a {
   overflow: hidden;
   color: var(--text-3);
   font-family: var(--font-ui);
-  font-size: 9.5px;
+  font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1654,18 +1710,18 @@ a {
 
 .focused-stats b {
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
 .focused-stats em {
-  color: var(--text-3);
+  color: var(--text-2);
   font-family: var(--font-ui);
-  font-size: 8px;
+  font-size: 10px;
   font-style: normal;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
 }
 
 .focused-sponsor {
@@ -1680,7 +1736,7 @@ a {
   background: rgba(255, 255, 255, 0.035);
   color: var(--text-2);
   font-family: var(--font-ui);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.08em;
   line-height: 1;
@@ -1700,14 +1756,14 @@ a {
   right: 0;
   bottom: 0;
   left: 0;
-  height: 2px;
+  height: 3px;
   background: rgba(255, 255, 255, 0.05);
 }
 
 .focused-hpbar i {
   display: block;
   height: 100%;
-  transition: width 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 @keyframes hudFocusIn {
