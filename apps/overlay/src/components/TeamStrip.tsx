@@ -86,7 +86,8 @@ function PlayerRow({
   focused: boolean;
   identity: IdentityOptions;
 }) {
-  const primary = player.weapons[0];
+  // Prefer the firearm GSI reports as held; fall back to the first loadout weapon.
+  const primary = player.weapons.find((weapon) => weapon.active) ?? player.weapons[0];
   const hasPortrait = Boolean(player.photo);
   const health = Math.max(0, Math.min(100, player.health));
   const showBadges =
@@ -98,21 +99,22 @@ function PlayerRow({
       player.grenades.decoy >
       0;
 
+  const summary = player.alive
+    ? `${player.name} — ${player.health} HP — ${player.kills}/${player.assists}/${player.deaths}`
+    : `${player.name} — eliminated — ${player.kills}/${player.assists}/${player.deaths}`;
+
   return (
     <div
       className={`player-row ${focused ? 'is-focused' : ''} ${
         player.alive ? '' : 'is-dead'
       } ${hasPortrait ? 'has-portrait' : ''}`}
-      title={`${player.name} — ${player.health} HP — ${player.kills}/${player.assists}/${player.deaths}`}
+      role="group"
+      aria-label={summary}
+      title={summary}
     >
       {hasPortrait && (
         <div className="player-portrait">
           <PlayerAvatar player={player} size={34} />
-          {!player.alive && (
-            <span className="portrait-skull" title="Eliminated">
-              <SkullIcon size={16} />
-            </span>
-          )}
         </div>
       )}
 
@@ -122,11 +124,6 @@ function PlayerRow({
             {player.observerSlot + 1}
           </span>
           <span className="player-name">{player.name}</span>
-          {!player.alive && (
-            <span className="player-dead" title="Eliminated">
-              <SkullIcon size={12} />
-            </span>
-          )}
           {identity.realNames && player.realName && (
             <span className="player-real">{player.realName}</span>
           )}
@@ -142,7 +139,7 @@ function PlayerRow({
               player.alive && health <= 25 ? 'is-low' : ''
             }`}
           >
-            {player.alive ? health : <SkullIcon size={13} />}
+            {player.alive ? health : <SkullIcon size={18} />}
           </span>
 
           {player.armor > 0 && (

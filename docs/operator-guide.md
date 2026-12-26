@@ -259,9 +259,10 @@ top 164. Keep the centre clear.
   cam when `cams=1` and a cam URL exists (cam wins over photo); HP number
   (white; at ≤ 25 the white numeral sits on a translucent red chip) and
   armor value; name; team short name and side; real name
-  (`realnames=1`) and country (`flags=1`); weapon silhouette, name and ammo
-  (clip / reserve); K/D/A + ADR (numerals 14px, labels 10px); a 3px health
-  line along the bottom. The pill
+  (`realnames=1`) and country (`flags=1`); active-weapon silhouette, name and
+  ammo (clip / reserve; GSI `active`/`reloading` firearm, first loadout weapon
+  as fallback); K/D/A + ADR (numerals 14px, labels 10px; ADR shows `—` until a
+  positive accumulated value exists); a 3px health line along the bottom. The pill
   has no fixed minimum width: it shrinks to its content when media and/or the
   sponsor chip are absent. When the focused player changes, the pill swaps with
   a 160ms fade/slide keyed by Steam ID.
@@ -277,9 +278,13 @@ top 164. Keep the centre clear.
   + 1 (matching the strip slot numbers), focused ring, heading arrows, bomb
   pulse, frozen death X markers, utility (layered smoke puffs, flickering
   molotov glow + embers, in-flight grenade chips) and lower-floor art on
-  Nuke/Train/Vertigo from the focused player's height. Markers use adaptive
-  interpolation timed to the packet interval with brief dead-reckoning. Footer
-  legend: left short name + side, right short name + side, `A / B`.
+  Nuke/Train/Vertigo from the focused player's height. Markers, the bomb,
+  headings and in-flight grenade chips are driven every animation frame by the
+  overlay motion tracker (`radar-motion.ts`: velocity prediction + critically
+  damped correction; snaps on teleport / round / map change) so they stay
+  smooth at display refresh rate even at the ~5 Hz live GSI cadence. Reduced
+  motion disables CSS transitions/pulses, not the radar position tracking.
+  Footer legend: left short name + side, right short name + side, `A / B`.
 - **Bomb timer / round history (top 164, centred, 12px-radius cards; below the
   event capsule + win-probability caption)**: the
   bomb timer shows `BOMB PLANTED · SITE A|B` with countdown and progress bar,
@@ -314,7 +319,11 @@ top 164. Keep the centre clear.
 ## 6. Local layer mode (no OBS)
 
 `apps/layer` is an Electron host that draws the HUD on a display: frameless,
-transparent, always-on-top, skip-taskbar, non-focusable, click-through by default.
+transparent, always-on-top, click-through by default. It appears on the Windows
+taskbar as **ChudHUD layer** with the app icon (click to minimize/restore,
+right-click → Close) and can be minimized like a normal window. The window
+stays focusable (Windows hides non-focusable windows from the taskbar); the
+mouse remains click-through.
 
 ```powershell
 npm.cmd run layer            # transparent overlay over the game
@@ -374,7 +383,8 @@ chip at the right end of the focus pill – text or an image URL such as
 `/assets/sponsors/dhl.png`; empty by default, no mock sponsor).
 Left/right is fixed by *Left side* and never follows CT/T sides. **Team A /
 Team B:** Name (max 40), Short name (max 5), Color (`#rrggbb`; blank = automatic
-CT blue `#4da3ff` / T amber `#ffb340` for the current side), Logo URL (e.g.
+team-stable colour — team A blue `#4da3ff` / team B amber `#ffb340`, kept across
+halftime), Logo URL (e.g.
 `/assets/logos/a.png`), Series wins (0–9). Placeholders show the GSI value; a
 blank field is not overridden, and clearing a field and saving removes that
 override. **Veto:** *Add veto step* → map (e.g. `de_mirage`), action
@@ -684,10 +694,11 @@ on-screen STALE badge** on the overlay – use `/api/health` or *Live state*.
 - **Overtime:** the scoreboard keeps counting `ROUND x/y` past regulation (MR3,
   six-round blocks); round history resolves `round_wins` for global and
   per-overtime numbering. No separate OT badge is shown.
-- **Halftime:** players stay on their sticky team A/B and left/right stays as
-  chosen in *Left side*. Default colours follow the current side (CT blue
-  `#4da3ff` / T amber `#ffb340`) so they swap at halftime unless a colour
-  override is set.
+- **Halftime:** players stay on their sticky team A/B, left/right stays as
+  chosen in *Left side*, and team colours are team-stable (team A keeps blue
+  `#4da3ff`, team B keeps amber `#ffb340` — they do **not** swap with CT/T at
+  halftime). Set `teams.a.color` / `teams.b.color` overrides in `/control` or
+  `/api/match` to use event/team brand colours.
 - **Tech pause / lost packets:** the last snapshot stays on screen. Restarting
   the server restores snapshot, assignment, ADR, overrides and the auto-scene /
   auto-observer configs – restart with `MOCK=0` so mock cannot appear if the
@@ -792,7 +803,11 @@ on-screen STALE badge** on the overlay – use `/api/health` or *Live state*.
   else unknown (shown with the elimination icon); winners come from score
   changes. Money, equipment value, loss bonus, alive counts and timeouts left
   come from GSI fields (loss bonus stays in `/api/state` as
-  `teams.*.lossBonus` but is no longer drawn on the HUD).
+  `teams.*.lossBonus` but is not drawn on this HUD). `PlayerState.adr` is
+  optional: it is omitted until at least one round is folded (the final round
+  is folded at gameover) and the HUD shows `—` when absent or zero.
+  `Weapon.active` / `magSize` come from GSI `state` / `ammo_clip_max`
+  (firearms only; `reloading` counts as active; grenades are never flagged).
 - **Win-probability bar / `winProbability`:** the server computes a
   logistic-model estimate of the CT side winning the current round (0..1) from
   live GSI state (alive counts, HP, clock, bomb state, equipment, pistol round,

@@ -866,7 +866,7 @@ a {
 }
 
 .radar-marker--bomb {
-  z-index: 5;
+  z-index: 1;
 }
 
 .radar-marker > span {
@@ -967,8 +967,17 @@ a {
     calc(var(--y) * var(--radar-size)),
     0
   );
-  transition: transform 0.18s linear;
   pointer-events: none;
+}
+
+/* Settled utility eases between snapshots; in-flight chips are driven every
+   animation frame by the radar motion tracker, so a CSS transition would
+   fight it. The fire area shares the flame transition so the glow and its
+   embers stay aligned. */
+.radar-smoke,
+.radar-flame,
+.radar-fire {
+  transition: transform 0.18s linear;
 }
 
 .radar-smoke {
@@ -998,6 +1007,7 @@ a {
   border-radius: 50%;
   background: rgba(10, 11, 15, 0.82);
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+  will-change: transform;
 }
 
 .radar-nade i {
@@ -1282,6 +1292,12 @@ a {
   color: var(--text-2);
 }
 
+/* Dead players keep their money legible but no longer compete with the
+   living players' bright green economy. */
+.player-row.is-dead .player-money {
+  color: var(--text-2);
+}
+
 .player-portrait {
   position: relative;
   display: grid;
@@ -1301,15 +1317,6 @@ a {
   border: 0;
   border-radius: 9px;
   background: transparent;
-}
-
-.portrait-skull {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgba(0, 0, 0, 0.45);
-  color: #fff;
 }
 
 .player-row.is-dead .player-portrait .avatar img {
@@ -1351,12 +1358,6 @@ a {
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.player-dead {
-  display: inline-flex;
-  flex: none;
-  color: var(--text-3);
 }
 
 .player-real {

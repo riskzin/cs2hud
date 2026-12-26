@@ -18,7 +18,9 @@ export const FocusedPlayer = memo(function FocusedPlayer({
   identity: IdentityOptions;
   sponsor?: string;
 }) {
-  const primary = player.weapons[0];
+  // Prefer the firearm GSI reports as held (active or reloading); when a
+  // knife, C4 or grenade is in hand, fall back to the first loadout weapon.
+  const primary = player.weapons.find((weapon) => weapon.active) ?? player.weapons[0];
   const showPhoto = photosEnabled(identity) && Boolean(player.photo);
   const sponsorText = sponsor?.trim();
   const sponsorIsImage = sponsorText
@@ -96,7 +98,11 @@ export const FocusedPlayer = memo(function FocusedPlayer({
           <em>D</em>
         </span>
         <span>
-          <b>{player.adr}</b>
+          <b>
+            {typeof player.adr === 'number' && player.adr > 0
+              ? Math.round(player.adr)
+              : '—'}
+          </b>
           <em>ADR</em>
         </span>
       </div>

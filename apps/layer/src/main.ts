@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import {
   app,
@@ -144,6 +145,10 @@ function load(win: BrowserWindow): void {
 }
 
 function createLayer(): BrowserWindow {
+  // The layer stays on the taskbar so it can be closed/minimized like a normal
+  // window. On Windows, `focusable: false` implicitly hides the taskbar button,
+  // so the layer must remain focusable (it is still click-through for the mouse).
+  const iconPath = path.join(app.getAppPath(), '..', '..', 'packaging', 'icon', 'chudhud.ico');
   const win = new BrowserWindow({
     ...targetDisplay().bounds,
     show: false,
@@ -153,13 +158,13 @@ function createLayer(): BrowserWindow {
     hasShadow: false,
     resizable: false,
     movable: false,
-    minimizable: false,
+    minimizable: true,
     maximizable: false,
     fullscreenable: false,
-    skipTaskbar: true,
-    focusable: false,
+    skipTaskbar: false,
     alwaysOnTop: true,
     title: 'ChudHUD layer',
+    ...(existsSync(iconPath) ? { icon: iconPath } : {}),
     webPreferences: {
       backgroundThrottling: false,
       contextIsolation: true,

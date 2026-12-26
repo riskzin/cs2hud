@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it, mock } from 'node:test';
 import type { GsiPayload } from '@chudhud/shared';
+import type { PersistedState, StateRepository } from '../src/persistence';
 import { GameStore } from '../src/store';
 
 function loadFixture(): GsiPayload {
@@ -18,6 +19,7 @@ describe('GameStore lifecycle', () => {
     assert.equal(store.getSource(), 'mock');
     assert.equal(store.getState()?.source, 'mock');
     assert.equal(store.getLastGsiAt(), 0);
+    assert.equal(store.getState()?.teams.a.players[0].adr, 92);
   });
 
   it('starts empty when mock is disabled', () => {
@@ -92,7 +94,7 @@ describe('GameStore lifecycle', () => {
     });
 
     store.setGsi(packet(1, 100));
-    assert.equal(store.getState()?.teams.a.players[0].adr, 0);
+    assert.equal(store.getState()?.teams.a.players[0].adr, undefined);
 
     store.setGsi(packet(2, 40));
     assert.equal(store.getState()?.teams.a.players[0].adr, 100);
@@ -130,6 +132,121 @@ describe('GameStore lifecycle', () => {
 
     store.setGsi(packet(2, 40)); // round 3 live
     assert.equal(store.getState()?.teams.a.players[0].adr, 70);
+  });
+
+  it('distinguishes missing ADR from a real zero average', () => {
+    const store = new GameStore({ mock: false });
+    const packet = (round: number, damage: number): GsiPayload => ({
+      map: {
+        name: 'de_mirage',
+        round,
+        team_ct: { name: 'AURORA', score: 0 },
+        team_t: { name: 'VANTA', score: 0 },
+      },
+      allplayers: {
+        p1: {
+          name: 'p1',
+          team: 'CT',
+          state: { health: 100, round_totaldmg: damage },
+        },
+      },
+    });
+
+    store.setGsi(packet(0, 0)); // round 1 live, no completed round yet
+    const player = store.getState()?.teams.a.players[0];
+    assert.ok(player);
+    assert.equal(player.adr, undefined);
+    assert.equal('adr' in player, false, 'missing ADR is omitted, not zero');
+
+    store.setGsi(packet(1, 0)); // round 2 live; round 1 was a real 0
+    assert.equal(store.getState()?.teams.a.players[0].adr, 0);
+  });
+
+  it('folds the final round into ADR once the map reaches gameover', () => {
+    const store = new GameStore({ mock: false });
+    const packet = (
+      rawRound: number,
+      damage: number,
+      phase: 'live' | 'over' | 'gameover',
+    ): GsiPayload => ({
+      map: {
+        name: 'de_mirage',
+        round: rawRound,
+        team_ct: { name: 'AURORA', score: 0 },
+        team_t: { name: 'VANTA', score: 0 },
+      },
+      round: { phase },
+      allplayers: {
+        p1: {
+          name: 'p1',
+          team: 'CT',
+          state: { health: 100, round_totaldmg: damage },
+        },
+      },
+    });
+
+    store.setGsi(packet(0, 100, 'live')); // round 1 live
+    store.setGsi(packet(1, 100, 'over')); // round 1 over (round stays 1)
+    store.setGsi(packet(1, 40, 'live')); // round 2 live -> folds round 1
+    assert.equal(store.getState()?.round, 2);
+    assert.equal(store.getState()?.teams.a.players[0].adr, 100);
+
+    store.setGsi(packet(2, 160, 'live')); // round 3 live -> folds round 2
+    assert.equal(store.getState()?.round, 3);
+    assert.equal(store.getState()?.teams.a.players[0].adr, 70);
+
+    store.setGsi(packet(3, 160, 'gameover')); // final round, round stays 3
+    assert.equal(store.getState()?.round, 3);
+    assert.equal(store.getState()?.teams.a.players[0].adr, 100);
+
+    store.setGsi(packet(3, 160, 'gameover')); // repeated gameover packets
+    store.setGsi(packet(3, 160, 'gameover'));
+    assert.equal(store.getState()?.teams.a.players[0].adr, 100);
+  });
+
+  it('persists the finalized gameover fold without double counting', () => {
+    const saved: PersistedState[] = [];
+    const repository: StateRepository = {
+      load: () =>
+        saved.length > 0 ? structuredClone(saved[saved.length - 1]) : null,
+      save: (data) => {
+        saved.push(structuredClone(data));
+      },
+    };
+    const packet = (
+      rawRound: number,
+      damage: number,
+      phase: 'live' | 'over' | 'gameover',
+    ): GsiPayload => ({
+      map: {
+        name: 'de_mirage',
+        round: rawRound,
+        team_ct: { name: 'AURORA', score: 0 },
+        team_t: { name: 'VANTA', score: 0 },
+      },
+      round: { phase },
+      allplayers: {
+        p1: {
+          name: 'p1',
+          team: 'CT',
+          state: { health: 100, round_totaldmg: damage },
+        },
+      },
+    });
+
+    const first = new GameStore({ mock: false, repository });
+    first.setGsi(packet(0, 100, 'live'));
+    first.setGsi(packet(1, 40, 'live'));
+    first.setGsi(packet(2, 160, 'live'));
+    first.setGsi(packet(3, 160, 'gameover'));
+    assert.equal(first.getState()?.teams.a.players[0].adr, 100);
+    first.flush();
+    assert.equal(saved[saved.length - 1]?.adr?.finalized, true);
+
+    const second = new GameStore({ mock: false, repository });
+    assert.equal(second.getState()?.teams.a.players[0].adr, 100);
+    second.setGsi(packet(3, 160, 'gameover'));
+    assert.equal(second.getState()?.teams.a.players[0].adr, 100);
   });
 
   it('records round history from GSI round_wins', () => {

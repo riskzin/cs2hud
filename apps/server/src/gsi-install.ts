@@ -321,6 +321,14 @@ export async function installGsiConfig(
   content: string,
   options: { cfgDir?: string; steamRoots?: string[] } = {},
 ): Promise<{ installed: GsiInstallResult[]; candidates: Cs2InstallCandidate[] }> {
+  // An explicitly supplied cfgDir must exist; otherwise a typo would silently
+  // install only into auto-detected installs instead of failing with 400.
+  const customCfgDir = options.cfgDir?.trim();
+  if (customCfgDir && !(await directoryExists(path.resolve(customCfgDir)))) {
+    throw new Error(
+      `CS2 cfg directory does not exist: ${path.resolve(customCfgDir)}`,
+    );
+  }
   const candidates = await findCs2CfgCandidates({
     steamRoots: options.steamRoots,
     customCfgDir: options.cfgDir,

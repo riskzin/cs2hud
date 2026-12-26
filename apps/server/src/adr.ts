@@ -11,6 +11,8 @@ export interface AdrSnapshot {
   entries: Record<string, Entry>;
   /** Highest round_totaldmg seen per player in the in-progress round. */
   pending?: Record<string, number>;
+  /** True once the pending round was folded at gameover (no round advance). */
+  finalized?: boolean;
 }
 
 /**
@@ -22,6 +24,10 @@ export interface AdrSnapshot {
  * folds that into the running totals when the round advances (`advance`),
  * averaging over completed rounds.
  *
+ * At gameover the displayed round stops advancing, so `finish` folds the
+ * pending final round once instead. `adrFor` returns `undefined` until at
+ * least one round has been folded: no data is distinct from a real 0 average.
+ *
  * Discontinuities (map change, demo rewind, a jump of more than one round)
  * reset the totals instead of producing an average across unrelated rounds.
  */
@@ -30,12 +36,15 @@ export class AdrTracker {
   private pending = new Map<string, number>();
   private round = 0;
   private mapName = '';
+  /** Set after `finish` folds the pending round; cleared on reset/advance. */
+  private finalized = false;
 
   reset(): void {
     this.entries.clear();
     this.pending.clear();
     this.round = 0;
     this.mapName = '';
+    this.finalized = false;
   }
 
   /**
@@ -59,25 +68,12 @@ export class AdrTracker {
     }
 
     if (round === this.round + 1) {
-      const folded = new Map<string, number>(this.pending);
-      for (const team of [previous.teams.a, previous.teams.b]) {
-        for (const player of team.players) {
-          const observed = folded.get(player.steamId);
-          const damage =
-            observed !== undefined
-              ? Math.max(observed, player.roundDamage)
-              : player.roundDamage;
-          folded.set(player.steamId, damage);
-        }
-      }
-      for (const [steamId, damage] of folded) {
-        const entry = this.entries.get(steamId) ?? { damage: 0, rounds: 0 };
-        entry.damage += damage;
-        entry.rounds += 1;
-        this.entries.set(steamId, entry);
-      }
+      // A round already folded at gameover must not be folded again if play
+      // resumes at the next round number.
+      if (!this.finalized) this.fold(previous);
       this.pending.clear();
       this.round = round;
+      this.finalized = false;
     }
 
     this.mapName = mapName;
@@ -85,6 +81,7 @@ export class AdrTracker {
 
   /** Record the latest packet's per-round damage (keeps the highest value). */
   observe(state: HudState): void {
+    if (this.finalized) return;
     if (this.mapName && state.match.mapName !== this.mapName) return;
     if (this.round && state.round !== this.round) return;
 
@@ -99,9 +96,26 @@ export class AdrTracker {
     }
   }
 
-  adrFor(steamId: string): number {
+  /**
+   * Fold the pending round into the completed totals once the map reaches
+   * gameover. Call after `observe` on the gameover snapshot (so its damage is
+   * included). The fold happens once; repeated gameover packets, a restored
+   * snapshot, or resuming at the same/next round cannot fold it twice, while a
+   * rewind or map change resets the tracker as usual.
+   */
+  finish(state: HudState): void {
+    if (this.finalized) return;
+    if (state.phase !== 'gameover' && state.mapPhase !== 'gameover') return;
+    if (this.mapName && state.match.mapName !== this.mapName) return;
+    if (this.round && state.round !== this.round) return;
+
+    if (this.fold(state)) this.finalized = true;
+  }
+
+  /** Rounded ADR over completed rounds, or undefined when none exist yet. */
+  adrFor(steamId: string): number | undefined {
     const entry = this.entries.get(steamId);
-    if (!entry || entry.rounds === 0) return 0;
+    if (!entry || entry.rounds === 0) return undefined;
     return Math.round(entry.damage / entry.rounds);
   }
 
@@ -111,6 +125,7 @@ export class AdrTracker {
       mapName: this.mapName,
       entries: Object.fromEntries(this.entries),
       pending: Object.fromEntries(this.pending),
+      ...(this.finalized ? { finalized: true } : {}),
     };
   }
 
@@ -138,6 +153,35 @@ export class AdrTracker {
     this.pending = pending;
     this.round = snapshot.round;
     this.mapName = snapshot.mapName;
+    this.finalized = snapshot.finalized === true;
+  }
+
+  /**
+   * Fold pending observations plus `state`'s per-round damage into the
+   * completed totals. Returns false when there was nothing to fold.
+   */
+  private fold(state: HudState): boolean {
+    const folded = new Map<string, number>(this.pending);
+    for (const team of [state.teams.a, state.teams.b]) {
+      for (const player of team.players) {
+        const observed = folded.get(player.steamId);
+        const damage =
+          observed !== undefined
+            ? Math.max(observed, player.roundDamage)
+            : player.roundDamage;
+        folded.set(player.steamId, damage);
+      }
+    }
+    if (folded.size === 0) return false;
+
+    for (const [steamId, damage] of folded) {
+      const entry = this.entries.get(steamId) ?? { damage: 0, rounds: 0 };
+      entry.damage += damage;
+      entry.rounds += 1;
+      this.entries.set(steamId, entry);
+    }
+    this.pending.clear();
+    return true;
   }
 
   private start(round: number, mapName: string): void {
@@ -145,5 +189,6 @@ export class AdrTracker {
     this.pending.clear();
     this.round = round;
     this.mapName = mapName;
+    this.finalized = false;
   }
 }

@@ -228,6 +228,9 @@ export class GameStore extends EventEmitter {
 
     this.adr.advance(previous, result.state.round, result.state.match.mapName);
     this.adr.observe(result.state);
+    // The displayed round stops advancing at gameover; fold the pending final
+    // round there instead. `finish` itself checks gameover and is idempotent.
+    this.adr.finish(result.state);
     this.radar.smooth(result.state);
     result.state.roundHistory = updateRoundHistory(
       previous?.roundHistory ?? [],
@@ -237,7 +240,9 @@ export class GameStore extends EventEmitter {
     );
     for (const team of [result.state.teams.a, result.state.teams.b]) {
       for (const player of team.players) {
-        player.adr = this.adr.adrFor(player.steamId);
+        const adr = this.adr.adrFor(player.steamId);
+        if (adr !== undefined) player.adr = adr;
+        else delete player.adr;
         if (!player.photo) {
           const photo = this.steamPhotos[player.steamId];
           if (photo) player.photo = photo;

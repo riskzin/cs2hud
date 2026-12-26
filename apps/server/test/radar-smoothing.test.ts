@@ -38,58 +38,69 @@ describe('RadarSmoother', () => {
     );
   });
 
-  it('averages recent jittering samples', () => {
+  it('reports the newest sample without a trailing average', () => {
     const smoother = new RadarSmoother();
-    smoother.smooth(snapshot('de_mirage', [{ id: 'p1', position: { x: 0, y: 0, z: 0 } }]));
-    const state = snapshot('de_mirage', [
-      { id: 'p1', position: { x: 100, y: 0, z: 0 } },
-    ]);
-    smoother.smooth(state);
-
     assert.ok(calibration);
-    const expected = radarPoint(calibration, { x: 50, y: 0, z: 0 });
-    assert.equal(state.teams.a.players[0].radar?.x, expected.x);
-    assert.equal(state.teams.a.players[0].radar?.y, expected.y);
-  });
 
-  it('clears the history on a teleport', () => {
-    const smoother = new RadarSmoother();
-    smoother.smooth(snapshot('de_mirage', [{ id: 'p1', position: { x: 0, y: 0, z: 0 } }]));
-    const state = snapshot('de_mirage', [
-      { id: 'p1', position: { x: 1000, y: 0, z: 0 } },
-    ]);
-    smoother.smooth(state);
-
-    assert.ok(calibration);
-    assert.deepEqual(
-      state.teams.a.players[0].radar,
-      radarPoint(calibration, { x: 1000, y: 0, z: 0 }),
-    );
-  });
-
-  it('keeps a bounded window', () => {
-    const smoother = new RadarSmoother();
-    for (let i = 0; i <= 20; i += 1) {
-      smoother.smooth(
-        snapshot('de_mirage', [{ id: 'p1', position: { x: i * 10, y: 0, z: 0 } }]),
+    // A player running in a straight line at 10 Hz: every snapshot must land
+    // on that snapshot's position (a moving average would trail by 2 packets).
+    for (let i = 0; i <= 12; i += 1) {
+      const position = { x: i * 40, y: 100, z: 0 };
+      const state = snapshot('de_mirage', [{ id: 'p1', position }]);
+      smoother.smooth(state);
+      assert.deepEqual(
+        state.teams.a.players[0].radar,
+        radarPoint(calibration, position),
       );
     }
-    const state = snapshot('de_mirage', [
-      { id: 'p1', position: { x: 210, y: 0, z: 0 } },
-    ]);
-    smoother.smooth(state);
+  });
 
+  it('snaps to a teleport and stays exact afterwards', () => {
+    const smoother = new RadarSmoother();
     assert.ok(calibration);
-    // WINDOW=5: the last 5 samples are 170..210, average 190
+    for (let i = 0; i < 4; i += 1) {
+      smoother.smooth(
+        snapshot('de_mirage', [{ id: 'p1', position: { x: i * 30, y: 0, z: 0 } }]),
+      );
+    }
+
+    const teleported = { x: 1000, y: 0, z: 0 };
+    const state = snapshot('de_mirage', [{ id: 'p1', position: teleported }]);
+    smoother.smooth(state);
     assert.deepEqual(
       state.teams.a.players[0].radar,
-      radarPoint(calibration, { x: 190, y: 0, z: 0 }),
+      radarPoint(calibration, teleported),
+    );
+
+    const next = { x: 1040, y: 0, z: 0 };
+    const after = snapshot('de_mirage', [{ id: 'p1', position: next }]);
+    smoother.smooth(after);
+    assert.deepEqual(
+      after.teams.a.players[0].radar,
+      radarPoint(calibration, next),
     );
   });
 
-  it('resets when the map changes', () => {
+  it('keeps the heading produced by normalization', () => {
     const smoother = new RadarSmoother();
-    smoother.smooth(snapshot('de_mirage', [{ id: 'p1', position: { x: 0, y: 0, z: 0 } }]));
+    assert.ok(calibration);
+    const state = snapshot('de_mirage', [
+      { id: 'p1', position: { x: 120, y: 240, z: 0 } },
+    ]);
+    state.teams.a.players[0].radar = { x: 0, y: 0, angle: 137.5 };
+    smoother.smooth(state);
+
+    assert.deepEqual(state.teams.a.players[0].radar, {
+      ...radarPoint(calibration, { x: 120, y: 240, z: 0 }),
+      angle: 137.5,
+    });
+  });
+
+  it('recalibrates when the map changes', () => {
+    const smoother = new RadarSmoother();
+    smoother.smooth(
+      snapshot('de_mirage', [{ id: 'p1', position: { x: 0, y: 0, z: 0 } }]),
+    );
     smoother.smooth(
       snapshot('de_mirage', [{ id: 'p1', position: { x: 100, y: 0, z: 0 } }]),
     );
@@ -104,5 +115,16 @@ describe('RadarSmoother', () => {
       inferno.teams.a.players[0].radar,
       radarPoint(infernoCalibration, { x: 0, y: 0, z: 0 }),
     );
+  });
+
+  it('leaves players without a world position alone', () => {
+    const smoother = new RadarSmoother();
+    const state = snapshot('de_mirage', []);
+    const template = createMockState().teams.a.players[0];
+    state.teams.a.players = [
+      { ...template, steamId: 'p1', worldPosition: undefined, radar: undefined },
+    ];
+    smoother.smooth(state);
+    assert.equal(state.teams.a.players[0].radar, undefined);
   });
 });

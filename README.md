@@ -24,18 +24,17 @@ package with a GSI receiver, a control plane, and overlay routes for broadcast.
 
 ## Screenshots
 
-> The two photos below are from an earlier HUD iteration; the current look is
-> the compact glass design shown in `tests/visual/baselines/` (refresh these
-> README screenshots after the first live-CS2 session).
+> Current look (compact glass v3). More states live in `tests/visual/baselines/`.
 
 ![HUD over CS2 on Cache, with local player photos and team logos](docs/hud-cache.jpg)
 
-*Cache, live GSI with the local assets manifest (photos + logos).*
+*Cache, live CS2 demo with the local assets manifest (photos + logos).*
 
-![HUD over CS2 on Nuke, without player photos](docs/hud-nuke.jpg)
+![HUD on Nuke, without player photos](docs/hud-nuke.jpg)
 
-*Nuke, plain GSI: missing photos/webcams collapse instead of leaving holes.
-Team names and player photos are shown for demonstration and are not bundled.*
+*Nuke, plain GSI (preview background): missing photos/webcams collapse instead
+of leaving holes. Team names and player photos are shown for demonstration and
+are not bundled.*
 
 ## Quick start
 
@@ -97,6 +96,8 @@ npm run layer:control    # operator/control window
 - The layer loads `/hud?photos=manual&logos=1`, so manifest photos and logos show
   by default and collapse when a player/team has no asset.
 - The layer ignores the mouse, so the game stays fully playable underneath.
+- The layer shows on the Windows taskbar as **ChudHUD layer** with the app icon
+  (click to minimize/restore, right-click → Close).
 - Hotkeys: `Ctrl+Alt+Shift+M` toggles click-through (to inspect an area),
   `Ctrl+Alt+Shift+Q` quits the layer.
 - Multiple monitors: `npm run layer -- -- --display=1` (0 is primary). npm 11
@@ -194,7 +195,10 @@ DELETE clears. Unknown keys are rejected with HTTP 400. Players marked
 at the right end of the focus pill (plain text or an image URL such as
 `/assets/sponsors/dhl.png`). The win-probability bar under the scoreboard
 (`WIN PROBABILITY` caption) comes from the server-side round win-probability
-estimate (`winProbability`; see `THIRD_PARTY_NOTICES.md`).
+estimate (`winProbability`; see `THIRD_PARTY_NOTICES.md`). ADR is accumulated
+server-side and shown as `—` until a positive value exists. Team colours set
+via `teams.a/b.color` re-theme the accents; by default team A keeps its blue
+and team B its amber across halftime (colours are team-stable).
 Overrides are written to disk even before the first GSI packet arrives, so a
 pre-show setup survives a restart; on boot the saved snapshot and overrides are
 restored even when `MOCK` is on.
@@ -277,9 +281,18 @@ packages/
   molotov/incendiary as a flickering glow ellipse with ember points, and every
   in-flight grenade with its own icon (smoke, flash, HE, decoy, molotov) from
   GSI `allgrenades`. Dropped defuse kits and weapons are not exposed by GSI.
-- GSI does not expose ADR, killfeed events, or defuse progress; ADR is
-  accumulated server-side and the planted site is inferred from the bomb
-  position.
+- GSI does not expose ADR, killfeed events, or defuse progress. ADR is
+  accumulated server-side (the deciding round is folded at gameover, and ADR is
+  shown as `—` until a positive value exists), the planted site is inferred
+  from the bomb position, and the focus pill/rows use the firearm GSI reports
+  as held (`active`/`reloading`) with the first loadout weapon as fallback.
+- Radar marker, bomb, heading and in-flight grenade motion is smoothed on the
+  overlay at display refresh rate (`apps/overlay/src/lib/radar-motion.ts`:
+  velocity prediction + critically damped error correction, snapping on
+  teleports/round changes); the server reports the newest position with no
+  trailing average. Round-history methods fall back to the current packet's
+  bomb state when `map.round_wins` is absent. Smooth tracking stays on even
+  when Windows animation effects (prefers-reduced-motion) are disabled.
 - Series score, rosters, veto, and match control are editable through
   `/api/match` and the `/control` room.
 - The mock driver animates the clock, round phases, bomb countdown, and radar
@@ -291,10 +304,14 @@ Phases 0–7 are implemented: GSI hardening, radar/economy/ADR, match control an
 persistence, production routes, OBS scene control, local assets, and observer
 control. Added since: win-probability estimate, GSI token + config install API
 (`/api/gsi/config`, `/api/gsi/install`), keyed triggers, auto OBS scene
-switching, auto-observer, and the compact glass HUD. Remaining work is live-CS2
-validation and packaging rather than new surfaces:
+switching, auto-observer, and the compact glass HUD with a display-rate radar
+motion tracker, team-stable colours and the data-honesty fixes (ADR
+validity/final round, round-history bomb fallback, active weapon + magazine
+size). Remaining work is live-CS2 hardening and packaging rather than new
+surfaces:
 
-- Run against a real CS2 install/demo and capture live payloads.
+- Validate the remaining live-CS2 checklist items and add captured real
+  payloads to `apps/server/test/fixtures/`.
 - Wire the newer server APIs (GSI install, triggers, auto-scene, auto-observer,
   OBS items, Steam photos) into `/control`.
 - Clear art and photo licensing before redistributing a build.

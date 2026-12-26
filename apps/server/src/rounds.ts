@@ -64,7 +64,8 @@ function reasonForRound(
  * authoritative signal is the score change between the previous and current
  * snapshot. When `map.round_wins` / `round.bomb` are present they supply the
  * exact ending condition (defuse, bomb, elimination, time); otherwise the
- * method falls back to the previous bomb state (or unknown).
+ * method falls back to the bomb state (current, then previous — score and
+ * bomb state usually flip on the same packet) or unknown.
  */
 export function updateRoundHistory(
   history: RoundResult[],
@@ -107,6 +108,10 @@ export function updateRoundHistory(
         : '';
     if (roundBomb === 'exploded') method = 'bomb';
     else if (roundBomb === 'defused') method = 'defuse';
+    // Score and bomb state flip on the same packet, so the previous snapshot's
+    // bomb is already stale; current.bomb.state still names the ending.
+    else if (current.bomb.state === 'exploded') method = 'bomb';
+    else if (current.bomb.state === 'defused') method = 'defuse';
     else if (previous.bomb.state === 'exploded') method = 'bomb';
     else if (previous.bomb.state === 'defused') method = 'defuse';
   }

@@ -15,7 +15,7 @@
  * Playwright channels, so no browser download is required.
  */
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -131,6 +131,38 @@ export async function loadTools({ candidates, bootstrap = false }) {
   };
 }
 
+/**
+ * Some Windows images ship Edge under `Microsoft\EdgeCore\<version>\msedge.exe`
+ * instead of `Microsoft\Edge\Application\msedge.exe`. Return those executables
+ * (newest version first) so the harness still finds a system browser.
+ */
+function findEdgeCoreExecutables(platform) {
+  if (process.platform !== 'win32') return [];
+  const roots = [
+    'C:\\Program Files (x86)\\Microsoft\\EdgeCore',
+    'C:\\Program Files\\Microsoft\\EdgeCore',
+  ];
+  const found = [];
+  for (const root of roots) {
+    let entries = [];
+    try {
+      entries = readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const versions = entries
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    for (const version of versions) {
+      for (const exe of (platform.msedge ?? []).map((p) => path.join(root, version, path.basename(p)))) {
+        found.push(exe);
+      }
+    }
+  }
+  return found;
+}
+
 const BROWSER_CANDIDATES = {
   win32: {
     msedge: [
@@ -174,8 +206,9 @@ export async function launchBrowser(chromium, spec = 'auto', { headless = true }
     }
   } else {
     const platform = BROWSER_CANDIDATES[process.platform] ?? {};
+    const edgeCore = findEdgeCoreExecutables(platform);
     for (const channel of ['msedge', 'chrome']) {
-      for (const exe of platform[channel] ?? []) {
+      for (const exe of [...edgeCore, ...(platform[channel] ?? [])]) {
         if (existsSync(exe)) {
           attempts.push({
             label: channel,

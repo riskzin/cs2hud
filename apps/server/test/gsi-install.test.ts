@@ -250,7 +250,8 @@ describe('GSI config installation', () => {
 
   it('installs into a custom cfg dir and marks it installed', async () => {
     const cfgDir = tempDir();
-    const result = await installGsiConfig(content, { cfgDir });
+    // steamRoots: [] isolates the test from any real Steam/CS2 install on the host.
+    const result = await installGsiConfig(content, { cfgDir, steamRoots: [] });
     assert.equal(result.installed.length, 1);
     assert.equal(result.installed[0].changed, true);
     const after = await findCs2CfgCandidates({
@@ -258,6 +259,55 @@ describe('GSI config installation', () => {
       customCfgDir: cfgDir,
     });
     assert.equal(after[0].installed, true);
+  });
+
+  it('installs into the custom cfg dir in addition to every detected CS2 install', async () => {
+    const root = tempDir();
+    const library = tempDir();
+    const detectedCfg = fakeCs2CfgDir(library);
+    const customCfg = tempDir();
+    writeLibraryFolders(root, [library]);
+
+    const result = await installGsiConfig(content, {
+      cfgDir: customCfg,
+      steamRoots: [root],
+    });
+    assert.equal(result.installed.length, 2);
+    const targets = [detectedCfg, customCfg].map((cfgDir) =>
+      path.resolve(cfgDir, GSI_CONFIG_FILENAME),
+    );
+    for (const target of targets) {
+      assert.ok(
+        result.installed.some(
+          (entry) =>
+            samePath(entry.path, target) && entry.changed === true,
+        ),
+        `expected an install at ${target}`,
+      );
+      assert.equal(readFileSync(target, 'utf8'), content);
+    }
+    // The detected-install candidate stays visible alongside the custom dir.
+    assert.equal(result.candidates.filter((entry) => entry.exists).length, 2);
+  });
+
+  it('rejects an explicit cfgDir that does not exist even when a CS2 install is detected', async () => {
+    const root = tempDir();
+    const library = tempDir();
+    const detectedCfg = fakeCs2CfgDir(library);
+    writeLibraryFolders(root, [library]);
+    const missingCfgDir = path.join(root, 'not-here');
+
+    await assert.rejects(
+      () =>
+        installGsiConfig(content, {
+          cfgDir: missingCfgDir,
+          steamRoots: [root],
+        }),
+      /does not exist/,
+    );
+    // Nothing may be written to the detected install when the request is bad.
+    assert.equal(existsSync(path.join(detectedCfg, GSI_CONFIG_FILENAME)), false);
+    assert.equal(existsSync(missingCfgDir), false);
   });
 
   it('installs into every detected CS2 install', async () => {
@@ -285,6 +335,10 @@ describe('GSI config installation', () => {
 
   it('throws with a helpful message when no CS2 install is found', async () => {
     const root = tempDir();
+    const missingCfgDir = path.join(root, 'not-here');
+    // Never fall back to defaultSteamRoots(): a real CS2 install on the host
+    // would be discovered and written to, and the expected rejection would
+    // not happen.
     await assert.rejects(
       () => installGsiConfig(content, { steamRoots: [root] }),
       /Could not find a Counter-Strike 2 install/,
@@ -292,9 +346,11 @@ describe('GSI config installation', () => {
     await assert.rejects(
       () =>
         installGsiConfig(content, {
-          cfgDir: path.join(root, 'not-here'),
+          cfgDir: missingCfgDir,
+          steamRoots: [],
         }),
       /does not exist/,
     );
+    assert.equal(existsSync(missingCfgDir), false);
   });
 });

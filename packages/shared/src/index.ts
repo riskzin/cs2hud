@@ -36,6 +36,15 @@ export interface Weapon {
   kind: WeaponKind;
   ammo?: number;
   reserve?: number;
+  /**
+   * GSI per-weapon `state`: true when this is the firearm the player is
+   * holding (`active`, or `reloading` while reloading it), false when
+   * holstered. Absent when the packet does not say, for grenades, or when the
+   * held item is a knife/C4 (which the loadout omits).
+   */
+  active?: boolean;
+  /** GSI `ammo_clip_max`: magazine capacity for this weapon. */
+  magSize?: number;
 }
 
 export interface Grenades {
@@ -80,7 +89,12 @@ export interface PlayerState {
   kills: number;
   assists: number;
   deaths: number;
-  adr: number;
+  /**
+   * Average damage per completed round, accumulated server-side from GSI
+   * `round_totaldmg`. Absent until at least one round has been folded for the
+   * player; a real 0 average over >= 1 completed round stays 0.
+   */
+  adr?: number;
   roundKills: number;
   roundDamage: number;
   hasDefuseKit: boolean;
@@ -241,6 +255,10 @@ export interface HudState {
  * GSI is intentionally permissive here: Valve has never published a full
  * stable schema, and the payload varies by game mode. We validate the
  * envelope and the shapes we depend on, then normalize defensively.
+ *
+ * `player`/`allplayers` player records are deliberately opaque `z.any()`
+ * records, so nested weapon fields (including `state` and `ammo_clip_max`)
+ * pass through untouched; unknown-field tolerance stays per-payload.
  * ------------------------------------------------------------------ */
 
 export const MAX_GSI_PLAYERS = 32;

@@ -307,7 +307,7 @@ async function assertNukeLive(t, page, { prefix, state }) {
   t.eq(`${prefix}focus armor`, await textOf(page, '.focused-armor'), '55');
   t.eq(`${prefix}focus weapon`, await textOf(page, '.focused-weapon-name'), 'MP7');
   t.eq(`${prefix}focus ammo`, await textOf(page, '.focused-ammo'), '30 / 3');
-  t.eq(`${prefix}focus K/A/D/ADR`, await textsOf(page, '.focused-stats b'), ['4', '1', '0', '0']);
+  t.eq(`${prefix}focus K/A/D/ADR`, await textsOf(page, '.focused-stats b'), ['4', '1', '0', '—']);
   t.eq(`${prefix}focus HP bar`, await inlineWidths(page, '.focused-hpbar i'), ['100%']);
   t.eq(`${prefix}focus sponsor chip hidden without override`, await countOf(page, '.focused-sponsor'), 0);
 
@@ -362,8 +362,8 @@ async function assertMiragePlanted(t, page, { prefix, state, mapNumber = 1, even
   t.eq(`${prefix}right strip rows`, await countOf(page, '.team-strip--right .player-row'), 2);
   t.eq(`${prefix}dead rows`, await countOf(page, '.player-row.is-dead'), 1);
   t.eq(`${prefix}dead player name`, await textOf(page, '.player-row.is-dead .player-name'), 'onyx');
-  t.eq(`${prefix}dead inline skull`, await countOf(page, '.player-row.is-dead .player-dead .asset-icon'), 1);
-  t.includes(`${prefix}dead skull glyph`, await attrOf(page, '.player-row.is-dead .player-dead .asset-icon', 'style'), 'dead.svg');
+  t.eq(`${prefix}no duplicate inline dead skull`, await countOf(page, '.player-row.is-dead .player-dead'), 0);
+  t.includes(`${prefix}dead skull glyph`, await attrOf(page, '.player-row.is-dead .player-hp .asset-icon', 'style'), 'dead.svg');
   t.eq(`${prefix}dead row HP column shows skull, not a number`, await countOf(page, '.player-row.is-dead .player-hp .asset-icon'), 1);
   t.eq(`${prefix}inline slot numbers`, await textsOf(page, '.player-slot-inline'), ['1', '3', '1', '5']);
   t.eq(`${prefix}focused row`, await textOf(page, '.player-row.is-focused .player-name'), 'n0va');
@@ -373,7 +373,7 @@ async function assertMiragePlanted(t, page, { prefix, state, mapNumber = 1, even
   t.eq(`${prefix}focus sub-line`, await textsOf(page, '.focused-name-sub span'), ['AUR', 'CT']);
   t.eq(`${prefix}focus HP/armor`, [await textOf(page, '.focused-hp'), await textOf(page, '.focused-armor')], ['100', '100']);
   t.eq(`${prefix}focus weapon/ammo`, [await textOf(page, '.focused-weapon-name'), await textOf(page, '.focused-ammo')], ['M4A1-S', '20 / 40']);
-  t.eq(`${prefix}focus K/A/D/ADR`, await textsOf(page, '.focused-stats b'), ['18', '4', '9', '0']);
+  t.eq(`${prefix}focus K/A/D/ADR`, await textsOf(page, '.focused-stats b'), ['18', '4', '9', '—']);
 
   /* Bomb timer */
   t.eq(`${prefix}bomb timer planted`, await countOf(page, '.bomb-timer.is-planted'), 1);
@@ -599,7 +599,7 @@ export const SCENARIOS = [
       t.eq('ws elimination: dead radar markers = 5', await countOf(page, '.radar-marker.is-dead'), 5);
       t.eq('ws elimination: dead X marks = 5', await countOf(page, '.radar-marker.is-dead .marker-x'), 5);
       t.eq('ws elimination: dead rows = 5', await countOf(page, '.player-row.is-dead'), 5);
-      t.eq('ws elimination: dead inline skulls = 5', await countOf(page, '.player-row.is-dead .player-dead .asset-icon'), 5);
+      t.eq('ws elimination: no duplicate inline dead skulls', await countOf(page, '.player-row.is-dead .player-dead'), 0);
       t.eq('ws elimination: dead rows show skull instead of HP', await countOf(page, '.player-row.is-dead .player-hp .asset-icon'), 5);
       t.eq('ws elimination: no bomb timer (carried)', await countOf(page, '.bomb-timer'), 0);
       t.eq('ws elimination: focus player still alive at 100 HP', await textOf(page, '.focused-hp'), '100');

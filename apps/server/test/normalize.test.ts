@@ -243,9 +243,23 @@ describe('normalizeGsi (real Mirage fixture)', () => {
     assert.equal(n0va.deaths, 9);
     assert.equal(n0va.roundDamage, 198);
     assert.equal(n0va.hasDefuseKit, true);
-    assert.equal(n0va.adr, 0, 'ADR is not available from GSI');
+    assert.equal(n0va.adr, undefined, 'ADR is not available from GSI');
+    assert.equal('adr' in n0va, false, 'unavailable ADR is omitted, not zero');
     assert.deepEqual(n0va.weapons.map((w) => w.name), ['M4A1-S', 'USP-S']);
     assert.deepEqual(n0va.worldPosition, { x: -123.45, y: 678.9, z: 0 });
+  });
+
+  it('maps per-weapon state and ammo_clip_max from the payload', () => {
+    const n0va = state.teams.a.players.find((p) => p.name === 'n0va');
+    assert.ok(n0va);
+    const rifle = n0va.weapons.find((w) => w.name === 'M4A1-S');
+    const pistol = n0va.weapons.find((w) => w.name === 'USP-S');
+    assert.ok(rifle);
+    assert.ok(pistol);
+    assert.equal(rifle.active, true);
+    assert.equal(rifle.magSize, 25);
+    assert.equal(pistol.active, false);
+    assert.equal(pistol.magSize, 12);
   });
 
   it('marks a 0 HP player dead and totals money/alive per team', () => {
@@ -341,8 +355,16 @@ describe('sticky team identity', () => {
     );
     assert.equal(state.teams.a.side, 'T');
     assert.equal(state.teams.b.side, 'CT');
-    assert.equal(state.teams.a.color, T_COLOR, 'T side is yellow');
-    assert.equal(state.teams.b.color, CT_COLOR, 'CT side is blue');
+    assert.equal(
+      state.teams.a.color,
+      CT_COLOR,
+      'team colour is sticky: team a keeps its first-seen CT colour at halftime',
+    );
+    assert.equal(
+      state.teams.b.color,
+      T_COLOR,
+      'team colour is sticky: team b keeps its first-seen T colour at halftime',
+    );
     assert.equal(state.teams.a.name, 'AURORA');
     assert.equal(state.teams.b.name, 'VANTA');
     assert.equal(state.teams.a.score, 8);
@@ -832,6 +854,13 @@ describe('weapon and grenade normalization', () => {
     assert.ok(!playerState.weapons.some((w) => w.kind === 'c4'));
   });
 
+  it('leaves active and magSize unset when the payload omits them', () => {
+    for (const weapon of playerState.weapons) {
+      assert.equal(weapon.active, undefined);
+      assert.equal(weapon.magSize, undefined);
+    }
+  });
+
   it('counts grenades by kind, mapping incendiary to molotov', () => {
     assert.deepEqual(playerState.grenades, {
       smoke: 1,
@@ -964,6 +993,166 @@ describe('internal weapon ids from a live demo', () => {
     ).state.teams.b.players[0];
     assert.equal(unknown.weapons[0].name, 'Future Gun');
     assert.equal(unknown.weapons[0].kind, 'rifle');
+  });
+});
+
+describe('active weapon and magazine size', () => {
+  const weaponsFor = (weapons: Raw) =>
+    normalizeGsi(
+      packet({ players: [player('a0', 'n0va', 'CT', { weapons })] }),
+      null,
+    ).state.teams.a.players[0].weapons;
+
+  it('flags the held weapon without changing kind order', () => {
+    const weapons = weaponsFor({
+      weapon_0: {
+        name: 'weapon_knife_karambit',
+        type: 'Knife',
+        state: 'holstered',
+      },
+      weapon_1: {
+        name: 'weapon_awp',
+        type: 'SniperRifle',
+        ammo_clip: 5,
+        ammo_clip_max: 5,
+        ammo_reserve: 15,
+        state: 'holstered',
+      },
+      weapon_2: {
+        name: 'weapon_usp_silencer',
+        type: 'Pistol',
+        ammo_clip: 12,
+        ammo_clip_max: 12,
+        ammo_reserve: 24,
+        state: 'active',
+      },
+    });
+    assert.deepEqual(
+      weapons.map((w) => `${w.name}:${w.kind}:${w.active}:${w.magSize}`),
+      ['AWP:sniper:false:5', 'USP-S:pistol:true:12'],
+    );
+  });
+
+  it('leaves no displayed weapon active when a knife is held', () => {
+    const weapons = weaponsFor({
+      weapon_0: {
+        name: 'weapon_knife_karambit',
+        type: 'Knife',
+        state: 'active',
+      },
+      weapon_1: {
+        name: 'weapon_m4a1_silencer',
+        type: 'Rifle',
+        ammo_clip: 20,
+        ammo_clip_max: 20,
+        state: 'holstered',
+        ammo_reserve: 40,
+      },
+    });
+    assert.deepEqual(
+      weapons.map((w) => [w.name, w.active]),
+      [['M4A1-S', false]],
+    );
+    assert.ok(!weapons.some((w) => w.active === true));
+  });
+
+  it('omits active when GSI does not report weapon state', () => {
+    const weapons = weaponsFor({
+      weapon_0: {
+        name: 'weapon_ak47',
+        type: 'Rifle',
+        ammo_clip: 30,
+        ammo_clip_max: 30,
+      },
+    });
+    assert.equal(weapons[0].name, 'AK-47');
+    assert.equal(weapons[0].active, undefined);
+    assert.equal(weapons[0].magSize, 30);
+  });
+
+  it('treats a reloading held firearm as active', () => {
+    // Real live GSI carries state "reloading" while a player reloads; the gun
+    // is still what they are holding, so it must not fall back to the
+    // holstered primary.
+    const weapons = weaponsFor({
+      weapon_0: {
+        name: 'weapon_m4a1_silencer',
+        type: 'Rifle',
+        ammo_clip: 0,
+        ammo_clip_max: 20,
+        ammo_reserve: 40,
+        state: 'holstered',
+      },
+      weapon_1: {
+        name: 'weapon_usp_silencer',
+        type: 'Pistol',
+        ammo_clip: 0,
+        ammo_clip_max: 12,
+        ammo_reserve: 24,
+        state: 'reloading',
+      },
+    });
+    assert.deepEqual(
+      weapons.map((w) => `${w.name}:${w.active}`),
+      ['M4A1-S:false', 'USP-S:true'],
+    );
+    assert.equal(weapons.find((w) => w.active === true)?.name, 'USP-S');
+  });
+
+  it('does not flag a held grenade as the active firearm', () => {
+    // Real GSI packets mark the held grenade `active` and the holstered
+    // rifle `holstered`; consumers must still fall back to the rifle.
+    const weapons = weaponsFor({
+      weapon_0: {
+        name: 'weapon_m4a1_silencer',
+        type: 'Rifle',
+        ammo_clip: 20,
+        ammo_clip_max: 20,
+        ammo_reserve: 20,
+        state: 'holstered',
+      },
+      weapon_1: {
+        name: 'weapon_smokegrenade',
+        type: 'Grenade',
+        state: 'active',
+        ammo_reserve: 1,
+      },
+    });
+    assert.deepEqual(
+      weapons.map((w) => `${w.name}:${w.kind}:${w.active}`),
+      ['M4A1-S:rifle:false', 'Smoke Grenade:grenade:undefined'],
+    );
+    assert.ok(!weapons.some((w) => w.active === true));
+    assert.equal(weapons.find((w) => w.active) ?? weapons[0], weapons[0]);
+  });
+
+  it('passes weapon state and ammo_clip_max through the GSI schema', () => {
+    const raw = packet({
+      players: [
+        player('a0', 'n0va', 'CT', {
+          weapons: {
+            weapon_0: {
+              name: 'weapon_m4a1_silencer',
+              type: 'Rifle',
+              ammo_clip: 20,
+              ammo_clip_max: 25,
+              ammo_reserve: 40,
+              state: 'active',
+            },
+          },
+        }),
+      ],
+    });
+    const parsed = gsiPayloadSchema.safeParse(raw);
+    assert.equal(parsed.success, true);
+    const weapons = parsed.success
+      ? (parsed.data.allplayers?.['a0']?.weapons as Record<
+          string,
+          Record<string, unknown>
+        >)
+      : {};
+    assert.equal(weapons.weapon_0.state, 'active');
+    assert.equal(weapons.weapon_0.ammo_clip_max, 25);
   });
 });
 

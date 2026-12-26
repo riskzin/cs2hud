@@ -7,8 +7,13 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import type { HudState, TeamState } from '@chudhud/shared';
+import type { HudState, TeamState, WorldGrenade } from '@chudhud/shared';
 import { readableInk } from '@/lib/color';
+import {
+  GRENADE_MOTION,
+  MotionTracker,
+  PLAYER_MOTION,
+} from '@/lib/radar-motion';
 
 interface RadarProps {
   state: HudState;
@@ -52,33 +57,29 @@ const GRENADE_ICONS: Record<
   firebomb: { slug: 'molotov', label: 'Molotov / incendiary' },
 };
 
-/* Marker motion: the overlay renders at 60fps while GSI arrives ~10x/s.
- * Each snapshot starts a segment timed to the measured packet interval and
- * the last segment's velocity dead-reckons through late packets, so markers
- * never finish early and sit still between packets. */
-const MARKER_RADAR_SIZE = 300;
-const TELEPORT_DISTANCE = 0.12;
-const MAX_EXTRAPOLATE_MS = 140;
-const MIN_SEGMENT_MS = 70;
-const MAX_SEGMENT_MS = 220;
-
-interface MarkerMotion {
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-  start: number;
-  duration: number;
-  /** Normalized radar units per millisecond, used after `duration` elapses. */
-  vx: number;
-  vy: number;
-}
+/* Marker motion lives in lib/radar-motion.ts: every marker, heading and
+ * moving utility piece is predicted between snapshots and corrected through a
+ * critically damped spring on the animation frame, so the overlay paints
+ * continuously at refresh rate regardless of the GSI packet cadence. */
+/* Marker transforms use the radar's CSS size variable so the motion pixels
+ * always match the panel (the browser zoom on /radar scales the whole panel).
+ * The fallback is only for environments that do not resolve the variable. */
+const MARKER_RADAR_FALLBACK_SIZE = 300;
+const BOMB_ID = '__bomb';
 
 interface FireArea {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+interface DrawnState {
+  x: number;
+  y: number;
+  element: HTMLElement | null;
+  headingElement: HTMLSpanElement | null;
+  heading?: number;
 }
 
 /* Slight size variation keeps a flame cluster from reading as a dot grid. */
@@ -118,6 +119,15 @@ export function fireArea(flames: ReadonlyArray<{ x: number; y: number }>): FireA
   };
 }
 
+/** The moving chip (`radar-nade`) drawn for a grenade, if it has one. */
+function nadeIconFor(
+  grenade: WorldGrenade,
+): { slug: string; label: string } | null {
+  if (grenade.type === 'inferno') return null;
+  if (grenade.type === 'smoke' && !grenade.inFlight) return null;
+  return GRENADE_ICONS[grenade.type] ?? null;
+}
+
 export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
   const entries = useMemo(
     () => [
@@ -136,18 +146,16 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
   );
 
   const markerRefs = useRef(new Map<string, HTMLDivElement>());
-  const currentPositions = useRef(new Map<string, { x: number; y: number }>());
-  const markerAnimations = useRef(new Map<string, MarkerMotion>());
   const headingRefs = useRef(new Map<string, HTMLSpanElement>());
-  const currentAngles = useRef(new Map<string, number>());
-  const targetAngles = useRef(new Map<string, number>());
-  const lastSnapshotAt = useRef(0);
-  const lastUpdatedAt = useRef(0);
-  const intervalRef = useRef(100);
-  const reducedMotion = useRef(
-    typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  );
+  const nadeRefs = useRef(new Map<string, HTMLSpanElement>());
+  const playerTrackers = useRef(new Map<string, MotionTracker>());
+  const nadeTrackers = useRef(new Map<string, MotionTracker>());
+  /** Last pose written to the DOM, per tracker id (players, bomb, utility). */
+  const drawnPoses = useRef(new Map<string, DrawnState>());
+  const lastMapRef = useRef(state.match.mapName);
+  const lastRoundRef = useRef(state.round);
+  const lastUpdatedAtRef = useRef(0);
+
   const [deadMarkers, setDeadMarkers] = useState<
     Array<{ id: string; team: TeamState; x: number; y: number }>
   >([]);
@@ -157,7 +165,8 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
   );
 
   // Keep an X at the death spot for the rest of the round, even if GSI stops
-  // listing that player.
+  // listing that player. Runs before the snapshot effect below so the tracker's
+  // last drawn pose is still available when the marker freezes.
   useEffect(() => {
     const roundChanged = state.round !== roundRef.current;
     roundRef.current = state.round;
@@ -181,10 +190,12 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
           continue;
         }
         if (!player.radar) continue;
-        // Freeze at the last position seen while alive; GSI's position for
-        // dead players can drift or follow the observed player.
+        // Freeze where the marker was last drawn rather than at the newest
+        // raw snapshot position, so the X appears exactly on the marker.
         if (next.has(player.steamId)) continue;
-        const spot = lastAlive.get(player.steamId);
+        const spot =
+          drawnPoses.current.get(player.steamId) ??
+          lastAlive.get(player.steamId);
         next.set(player.steamId, {
           id: player.steamId,
           team,
@@ -210,136 +221,144 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
     });
   }, [entries, state.round]);
 
-  // Turn each snapshot into timed movement segments. Every live marker gets a
-  // fresh segment so an unchanged target also settles any dead-reckoned drift.
+  // Feed each snapshot into the motion trackers. Round/map changes, rewinds
+  // and long silences snap; everything else is blended by the tracker.
+  //
+  // `prefers-reduced-motion` is deliberately NOT a snap trigger: Windows
+  // gaming PCs often disable animation effects, which Electron reports as
+  // `reduce` at page load. Snapping each GSI snapshot (~5 Hz) made markers,
+  // bomb and in-flight grenades teleport four times a second. Radar tracking
+  // is functional position data, not decoration, so it always interpolates;
+  // CSS transitions/animations still honour reduced motion.
   useEffect(() => {
     const now = performance.now();
-    if (state.updatedAt !== lastUpdatedAt.current) {
-      if (lastSnapshotAt.current > 0) {
-        const delta = now - lastSnapshotAt.current;
-        if (delta >= 25 && delta <= 1000) {
-          intervalRef.current = intervalRef.current * 0.7 + delta * 0.3;
-        }
-      }
-      lastSnapshotAt.current = now;
-      lastUpdatedAt.current = state.updatedAt;
-    }
+    const mapChanged = lastMapRef.current !== state.match.mapName;
+    const roundChanged = lastRoundRef.current !== state.round;
+    const rewound =
+      lastUpdatedAtRef.current > 0 &&
+      state.updatedAt < lastUpdatedAtRef.current;
+    const snap = mapChanged || roundChanged || rewound;
+    lastMapRef.current = state.match.mapName;
+    lastRoundRef.current = state.round;
+    lastUpdatedAtRef.current = state.updatedAt;
 
-    const duration = reducedMotion.current
-      ? 0
-      : Math.min(
-          MAX_SEGMENT_MS,
-          Math.max(MIN_SEGMENT_MS, intervalRef.current),
-        );
-    const active = new Set<string>();
-
-    const startSegment = (id: string, x: number, y: number) => {
-      active.add(id);
-      const current = currentPositions.current.get(id) ?? { x, y };
-      const jump = Math.abs(x - current.x) + Math.abs(y - current.y);
-      const teleported = reducedMotion.current || jump > TELEPORT_DISTANCE;
-      const fromX = teleported ? x : current.x;
-      const fromY = teleported ? y : current.y;
-      markerAnimations.current.set(id, {
-        fromX,
-        fromY,
-        toX: x,
-        toY: y,
-        start: now,
-        duration,
-        vx: duration > 0 ? (x - fromX) / duration : 0,
-        vy: duration > 0 ? (y - fromY) / duration : 0,
-      });
-    };
-
+    const activePlayers = new Set<string>();
     for (const { player } of entries) {
-      // Dead markers are frozen separately; only live markers interpolate.
+      // Dead markers are frozen separately; only live markers move.
       if (!player.radar || !player.alive) continue;
       const id = player.steamId;
-      startSegment(id, player.radar.x, player.radar.y);
-      if (player.radar.angle !== undefined) {
-        targetAngles.current.set(id, player.radar.angle);
+      activePlayers.add(id);
+      let tracker = playerTrackers.current.get(id);
+      if (!tracker) {
+        tracker = new MotionTracker(PLAYER_MOTION);
+        playerTrackers.current.set(id, tracker);
       }
+      tracker.sample(now, player.radar.x, player.radar.y, player.radar.angle, snap);
     }
 
     if (state.bomb.state === 'planted' && state.bomb.radar) {
-      startSegment('__bomb', state.bomb.radar.x, state.bomb.radar.y);
+      activePlayers.add(BOMB_ID);
+      let tracker = playerTrackers.current.get(BOMB_ID);
+      if (!tracker) {
+        tracker = new MotionTracker(PLAYER_MOTION);
+        playerTrackers.current.set(BOMB_ID, tracker);
+      }
+      tracker.sample(now, state.bomb.radar.x, state.bomb.radar.y, undefined, snap);
     }
 
-    for (const id of [...markerAnimations.current.keys()]) {
-      if (active.has(id)) continue;
-      markerAnimations.current.delete(id);
-      currentPositions.current.delete(id);
+    for (const id of [...playerTrackers.current.keys()]) {
+      if (activePlayers.has(id)) continue;
+      playerTrackers.current.delete(id);
+      drawnPoses.current.delete(id);
       markerRefs.current.delete(id);
-    }
-
-    for (const id of new Set([
-      ...targetAngles.current.keys(),
-      ...currentAngles.current.keys(),
-    ])) {
-      if (active.has(id)) continue;
-      targetAngles.current.delete(id);
-      currentAngles.current.delete(id);
       headingRefs.current.delete(id);
     }
-  }, [entries, state.updatedAt, state.bomb.state, state.bomb.radar]);
 
-  // Drive markers and headings on every animation frame.
+    // In-flight grenades follow the same model so their chips glide between
+    // packets instead of hopping with the snapshot cadence.
+    const activeNades = new Set<string>();
+    for (const grenade of state.grenades ?? []) {
+      if (!nadeIconFor(grenade)) continue;
+      activeNades.add(grenade.id);
+      let tracker = nadeTrackers.current.get(grenade.id);
+      if (!tracker) {
+        tracker = new MotionTracker(GRENADE_MOTION);
+        nadeTrackers.current.set(grenade.id, tracker);
+      }
+      tracker.sample(now, grenade.x, grenade.y, undefined, snap);
+    }
+
+    for (const id of [...nadeTrackers.current.keys()]) {
+      if (activeNades.has(id)) continue;
+      nadeTrackers.current.delete(id);
+      drawnPoses.current.delete(id);
+      // The tracker writes an inline transform React does not own; clear it so
+      // a node reused by a settled smoke/fire element cannot keep it.
+      const element = nadeRefs.current.get(id);
+      if (element) element.style.transform = '';
+      nadeRefs.current.delete(id);
+    }
+  }, [
+    entries,
+    state.updatedAt,
+    state.bomb.state,
+    state.bomb.radar,
+    state.grenades,
+    state.match.mapName,
+    state.round,
+  ]);
+
+  // Drive markers, headings and in-flight utility on every animation frame.
   useEffect(() => {
     let frame = 0;
-    let lastFrame = performance.now();
+
+    const draw = (
+      time: number,
+      trackers: Map<string, MotionTracker>,
+      refs: Map<string, HTMLElement>,
+      headings?: Map<string, HTMLSpanElement>,
+    ) => {
+      for (const [id, tracker] of trackers) {
+        const pose = tracker.evaluate(time);
+        const drawn = drawnPoses.current.get(id);
+        const element = refs.get(id) ?? null;
+        const headingElement = headings?.get(id) ?? null;
+
+        const moved =
+          !drawn ||
+          drawn.x !== pose.x ||
+          drawn.y !== pose.y ||
+          drawn.element !== element;
+        if (moved && element) {
+          const sizeVar = `var(--radar-size, ${MARKER_RADAR_FALLBACK_SIZE}px)`;
+          element.style.transform = `translate3d(calc(${pose.x} * ${sizeVar}), calc(${pose.y} * ${sizeVar}), 0)`;
+        }
+
+        const turned =
+          headingElement !== null &&
+          pose.heading !== undefined &&
+          (!drawn ||
+            drawn.headingElement !== headingElement ||
+            drawn.heading !== pose.heading);
+        if (turned && headingElement && pose.heading !== undefined) {
+          headingElement.style.transform = `rotate(${pose.heading}deg)`;
+        }
+
+        if (!drawn || moved || turned) {
+          drawnPoses.current.set(id, {
+            x: pose.x,
+            y: pose.y,
+            element,
+            headingElement,
+            heading: pose.heading,
+          });
+        }
+      }
+    };
 
     const animate = (time: number) => {
-      const dt = Math.min(64, Math.max(1, time - lastFrame));
-      lastFrame = time;
-
-      for (const [id, motion] of markerAnimations.current) {
-        const elapsed = time - motion.start;
-        let x: number;
-        let y: number;
-
-        if (motion.duration <= 0) {
-          x = motion.toX;
-          y = motion.toY;
-        } else if (elapsed <= motion.duration) {
-          const t = Math.max(0, elapsed / motion.duration);
-          x = motion.fromX + (motion.toX - motion.fromX) * t;
-          y = motion.fromY + (motion.toY - motion.fromY) * t;
-        } else {
-          // Dead-reckon briefly through a late packet, then hold position.
-          const extra = Math.min(elapsed - motion.duration, MAX_EXTRAPOLATE_MS);
-          x = Math.min(1, Math.max(0, motion.toX + motion.vx * extra));
-          y = Math.min(1, Math.max(0, motion.toY + motion.vy * extra));
-        }
-
-        const previous = currentPositions.current.get(id);
-        if (previous && previous.x === x && previous.y === y) continue;
-        currentPositions.current.set(id, { x, y });
-        const element = markerRefs.current.get(id);
-        if (element) {
-          element.style.transform = `translate3d(${x * MARKER_RADAR_SIZE}px, ${
-            y * MARKER_RADAR_SIZE
-          }px, 0)`;
-        }
-      }
-
-      // Frame-rate independent heading easing; stop once converged.
-      const blend = reducedMotion.current
-        ? 1
-        : 1 - Math.exp(-dt / 55);
-      for (const [id, target] of targetAngles.current) {
-        const current = currentAngles.current.get(id) ?? target;
-        const delta = ((target - current + 540) % 360) - 180;
-        const next =
-          blend === 1 || Math.abs(delta) < 0.05
-            ? target
-            : (current + delta * blend + 360) % 360;
-        currentAngles.current.set(id, next);
-        const heading = headingRefs.current.get(id);
-        if (heading) heading.style.transform = `rotate(${next}deg)`;
-        if (next === target) targetAngles.current.delete(id);
-      }
-
+      draw(time, playerTrackers.current, markerRefs.current, headingRefs.current);
+      draw(time, nadeTrackers.current, nadeRefs.current);
       frame = requestAnimationFrame(animate);
     };
 
@@ -453,18 +472,24 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
             }
 
             // A settled smoke is an area, not a projectile: draw a soft cloud.
+            // A distinct key from the in-flight chip forces a fresh element so
+            // the tracker's inline transform can never stick to the cloud.
             if (grenade.type === 'smoke' && !grenade.inFlight) {
               return (
-                <span key={grenade.id} className="radar-smoke" style={style} />
+                <span
+                  key={`${grenade.id}:smoke`}
+                  className="radar-smoke"
+                  style={style}
+                />
               );
             }
 
-            const nade = GRENADE_ICONS[grenade.type];
+            const nade = nadeIconFor(grenade);
             if (!nade) return null;
 
             return (
               <span
-                key={grenade.id}
+                key={`${grenade.id}:nade`}
                 className="radar-nade"
                 style={
                   {
@@ -473,6 +498,10 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
                   } as CSSProperties
                 }
                 title={nade.label}
+                ref={(element) => {
+                  if (element) nadeRefs.current.set(grenade.id, element);
+                  else nadeRefs.current.delete(grenade.id);
+                }}
               >
                 <i
                   style={
@@ -561,8 +590,8 @@ export const Radar = memo(function Radar({ state, left, right }: RadarProps) {
                 } as CSSProperties
               }
               ref={(element) => {
-                if (element) markerRefs.current.set('__bomb', element);
-                else markerRefs.current.delete('__bomb');
+                if (element) markerRefs.current.set(BOMB_ID, element);
+                else markerRefs.current.delete(BOMB_ID);
               }}
             >
               <span className="marker-bomb-pulse" />

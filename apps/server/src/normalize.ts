@@ -200,14 +200,36 @@ function readWeapons(raw: AnyRecord | undefined): Weapon[] {
     const kind = weaponKind(str(entry.type), name);
     if (kind === 'knife' || kind === 'c4') continue;
 
+    const rawState = str(entry.state).toLowerCase();
+    // GSI marks whatever is in hand as `active`, including a cooked grenade.
+    // Grenades are not firearms, so only guns carry `active`; while a grenade
+    // (or knife/C4, omitted above) is held no displayed firearm is active and
+    // consumers fall back to the first weapon. A gun being reloaded is still
+    // the held weapon (state "reloading").
+    const active =
+      kind === 'grenade'
+        ? undefined
+        : rawState === 'active' || rawState === 'reloading'
+          ? true
+          : rawState === 'holstered'
+            ? false
+            : undefined;
+    const magSize = optionalNum(entry.ammo_clip_max);
+
     weapons.push({
       name,
       kind,
       ammo: optionalNum(entry.ammo_clip),
       reserve: optionalNum(entry.ammo_reserve),
+      ...(active !== undefined ? { active } : {}),
+      ...(magSize !== undefined ? { magSize } : {}),
     });
   }
 
+  // Sort by kind for a stable loadout order. `active` (from GSI `state`) is
+  // reported per weapon rather than reordering: when the held item is a
+  // knife/C4 (omitted above) no displayed weapon is marked active, and
+  // consumers fall back to the first entry.
   return weapons.sort((a, b) => WEAPON_ORDER[a.kind] - WEAPON_ORDER[b.kind]);
 }
 
@@ -267,7 +289,8 @@ function readPlayer(
     kills: num(matchStats.kills, 0),
     assists: num(matchStats.assists, 0),
     deaths: num(matchStats.deaths, 0),
-    adr: 0, // GSI does not expose ADR; derived server-side in a later phase.
+    // GSI does not expose ADR; the store fills it in from AdrTracker and omits
+    // it until at least one round has been folded.
     roundKills: num(state.round_kills, 0),
     roundDamage: num(state.round_totaldmg, 0),
     hasDefuseKit: bool(state.defusekit),
@@ -350,8 +373,9 @@ function makeTeam(
     id,
     name,
     shortName: shortNameFor(name, id.toUpperCase()),
-    // Colors follow the current side so halftime swaps blue/yellow with CT/T.
-    color: side === 'CT' ? CT_COLOR : T_COLOR,
+    // Team colour is sticky per team id, like the roster: the first-seen side
+    // picks it, then it never swaps at halftime (CT/T stays explicit via side).
+    color: previousTeam?.color ?? (side === 'CT' ? CT_COLOR : T_COLOR),
     side,
     score,
     seriesScore: seriesScore ?? previousTeam?.seriesScore ?? 0,

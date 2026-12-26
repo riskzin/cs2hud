@@ -1,28 +1,28 @@
 import type { HudState } from '@chudhud/shared';
-import { calibrationFor, radarPoint, type Vec3 } from './maps';
+import { calibrationFor, radarPoint } from './maps';
 
 /*
- * GSI positions jitter even when a player moves in a straight line, because the
- * game interpolates. drweissbrot/cs-hud solves this by averaging the last
- * handful of positions before projecting them onto the radar, so we do the
- * same. A teleport (>128 units in one packet) clears the history.
+ * Server-side radar positions are deliberately not lag-averaged.
  *
- * Five samples (~0.5s at GSI's 10 Hz) keeps jitter down without the half-second
- * trail an eight-sample window added on top of the overlay interpolation.
+ * This used to keep a 5-sample moving average of world positions before
+ * projecting them onto the radar (plus an 8-sample window before that). Live
+ * CS2 GSI delivers packets every ~210 ms, so five samples averaged positions
+ * from ~840 ms earlier and their mean sat two packets (~420 ms) behind the
+ * player: a long trail on every stop and corner, and a quarter of a second of
+ * pure latency on top of the overlay interpolation. Raw GSI positions do not
+ * jitter frame to frame; the visible "jitter" was the packet cadence itself.
+ *
+ * Smoothing now lives where it can run at display refresh rate: the overlay's
+ * motion tracker (apps/overlay/src/lib/radar-motion.ts) predicts between
+ * samples, filters velocity and corrects errors through a critically damped
+ * spring. The server's job is to report the newest observed position without
+ * adding delay. The class stays as the single place that projects world
+ * positions onto the radar for the live snapshot, and keeps `angle` intact.
  */
-const WINDOW = 5;
-const TELEPORT_DISTANCE = 128;
-
-function distance(a: Vec3, b: Vec3): number {
-  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-}
-
 export class RadarSmoother {
-  private history = new Map<string, Vec3[]>();
   private mapName = '';
 
   reset(): void {
-    this.history.clear();
     this.mapName = '';
   }
 
@@ -40,33 +40,8 @@ export class RadarSmoother {
         const position = player.worldPosition;
         if (!position) continue;
 
-        let samples = this.history.get(player.steamId) ?? [];
-        const last = samples[samples.length - 1];
-        if (last && distance(last, position) > TELEPORT_DISTANCE) {
-          samples = [];
-        }
-
-        samples.push(position);
-        if (samples.length > WINDOW) samples.shift();
-        this.history.set(player.steamId, samples);
-
-        let sumX = 0;
-        let sumY = 0;
-        let sumZ = 0;
-        for (const sample of samples) {
-          sumX += sample.x;
-          sumY += sample.y;
-          sumZ += sample.z;
-        }
-        const count = samples.length;
-        const average: Vec3 = {
-          x: sumX / count,
-          y: sumY / count,
-          z: sumZ / count,
-        };
-
         player.radar = {
-          ...radarPoint(calibration, average),
+          ...radarPoint(calibration, position),
           ...(player.radar?.angle !== undefined
             ? { angle: player.radar.angle }
             : {}),

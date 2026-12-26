@@ -197,4 +197,65 @@ describe('round history', () => {
     );
     assert.equal(defused[0].method, 'defuse');
   });
+
+  it('uses current.bomb.state when the score and bomb flip on the same packet', () => {
+    const previous = snapshot({
+      round: 5,
+      scoreA: 3,
+      scoreB: 2,
+      bomb: { state: 'planted', countdown: 20 },
+    });
+
+    const exploded = updateRoundHistory(
+      [],
+      previous,
+      snapshot({
+        round: 5,
+        scoreA: 3,
+        scoreB: 3,
+        bomb: { state: 'exploded', countdown: 0 },
+      }),
+      raw({ round: {} }),
+    );
+    assert.equal(exploded[0].winner, 'b');
+    assert.equal(exploded[0].method, 'bomb');
+    assert.equal(exploded[0].reason, undefined);
+
+    const defused = updateRoundHistory(
+      [],
+      previous,
+      snapshot({
+        round: 5,
+        scoreA: 4,
+        scoreB: 2,
+        bomb: { state: 'defused', countdown: 0 },
+      }),
+      raw({ round: {} }),
+    );
+    assert.equal(defused[0].winner, 'a');
+    assert.equal(defused[0].method, 'defuse');
+    assert.equal(defused[0].reason, undefined);
+  });
+
+  it('keeps round_wins authoritative over the current bomb state', () => {
+    const history = updateRoundHistory(
+      [],
+      snapshot({
+        round: 5,
+        scoreA: 3,
+        scoreB: 2,
+        bomb: { state: 'planted', countdown: 20 },
+      }),
+      snapshot({
+        round: 5,
+        scoreA: 4,
+        scoreB: 2,
+        bomb: { state: 'exploded', countdown: 0 },
+      }),
+      raw({ map: { round_wins: { '5': 'ct_win_elimination' } }, round: {} }),
+    );
+    assert.equal(history[0].winner, 'a');
+    assert.equal(history[0].method, 'elimination');
+    assert.equal(history[0].reason, 'ct_win_elimination');
+  });
 });
