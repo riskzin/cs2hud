@@ -16,7 +16,11 @@ import {
 import { normalizeGsi, type TeamAssignment } from './normalize';
 import { RadarSmoother } from './radar-smoothing';
 import { updateRoundHistory } from './rounds';
-import { STATE_VERSION, type StateRepository } from './persistence';
+import {
+  STATE_VERSION,
+  hudStateSchema,
+  type StateRepository,
+} from './persistence';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -57,6 +61,9 @@ export class GameStore extends EventEmitter {
   private repository?: StateRepository;
   private saveTimer: NodeJS.Timeout | null = null;
   private saveThrottleMs: number;
+  private saveFailures = 0;
+  private lastSaveWarningAt = 0;
+  private readonly mockMode: boolean;
   private equipAtStart: { ct: number; t: number } | null = null;
   private equipRound = 0;
   private equipMap = '';
@@ -65,6 +72,7 @@ export class GameStore extends EventEmitter {
     super();
     this.saveThrottleMs = options.saveThrottleMs ?? 2000;
     this.repository = options.repository;
+    this.mockMode = options.mock;
 
     if (options.mock) {
       this.source = 'mock';
@@ -261,9 +269,42 @@ export class GameStore extends EventEmitter {
     this.scheduleSave();
   }
 
-  /** Write the current snapshot immediately (shutdown path). */
-  flush(): void {
-    if (!this.repository) return;
+  /**
+   * Clear live match state while keeping control-plane overrides and assets.
+   * Next GSI packet starts with fresh team identity, ADR and round history.
+   */
+  resetLiveState(): void {
+    this.stopMock();
+    this.baseState = null;
+    this.state = null;
+    this.assignment = {};
+    this.adr = new AdrTracker();
+    this.radar.reset();
+    this.equipAtStart = null;
+    this.equipRound = 0;
+    this.equipMap = '';
+    this.hasGsi = false;
+    this.lastGsiAt = 0;
+
+    if (this.mockMode) {
+      this.source = 'mock';
+      this.baseState = createMockState();
+      this.baseState.winProbability = ctWinProbability(this.baseState);
+      this.state = this.render();
+      this.startMock();
+    } else {
+      this.source = 'gsi';
+    }
+    this.emit('state', this.state);
+    this.flush(true);
+  }
+
+  /**
+   * Write the current snapshot immediately. Persistence failures are logged
+   * and retried instead of escaping a timer and terminating the server.
+   */
+  flush(force = false): boolean {
+    if (!this.repository) return true;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
@@ -273,18 +314,39 @@ export class GameStore extends EventEmitter {
     const hasOverrides = Object.keys(this.match).length > 0;
     // Mock data is never persisted. Overrides are, so pre-show setup survives
     // a restart even before the first GSI packet arrives.
-    if (!hasSnapshot && !hasOverrides) return;
+    if (!hasSnapshot && !hasOverrides && !force) return true;
 
-    this.repository.save({
-      version: STATE_VERSION,
-      savedAt: this.lastGsiAt || Date.now(),
-      // Persist the GSI-only snapshot; overrides re-apply on restore, so
-      // clearing them still falls back to GSI instead of baked-in values.
-      state: hasSnapshot ? this.baseState : null,
-      assignment: hasSnapshot ? this.assignment : {},
-      adr: hasSnapshot ? this.adr.snapshot() : null,
-      match: this.match,
-    });
+    try {
+      this.repository.save({
+        version: STATE_VERSION,
+        savedAt: this.lastGsiAt || Date.now(),
+        // Persist the GSI-only snapshot; overrides re-apply on restore, so
+        // clearing them still falls back to GSI instead of baked-in values.
+        state: hasSnapshot ? this.baseState : null,
+        assignment: hasSnapshot ? this.assignment : {},
+        adr: hasSnapshot ? this.adr.snapshot() : null,
+        match: this.match,
+      });
+      this.saveFailures = 0;
+      return true;
+    } catch (error) {
+      this.saveFailures += 1;
+      const now = Date.now();
+      if (now - this.lastSaveWarningAt >= 10_000) {
+        this.lastSaveWarningAt = now;
+        console.warn(
+          '[store] state persistence failed; keeping in-memory state and retrying:',
+          error instanceof Error ? error.message : error,
+        );
+      }
+      const retryDelay = Math.min(
+        30_000,
+        Math.max(1000, this.saveThrottleMs) *
+          2 ** Math.min(this.saveFailures - 1, 4),
+      );
+      this.scheduleSave(retryDelay);
+      return false;
+    }
   }
 
   /**
@@ -292,33 +354,63 @@ export class GameStore extends EventEmitter {
    * Returns true when a renderable snapshot was restored.
    */
   private restore(): boolean {
-    const saved = this.repository?.load();
+    let saved;
+    try {
+      saved = this.repository?.load();
+    } catch (error) {
+      console.warn(
+        '[store] could not load persisted state:',
+        error instanceof Error ? error.message : error,
+      );
+      return false;
+    }
     if (!saved) return false;
 
     this.match = saved.match ?? {};
     if (!saved.state) return false;
 
-    this.baseState = saved.state;
-    this.baseState.winProbability ??= ctWinProbability(this.baseState);
-    this.radar.reset();
-    if (!this.baseState.roundHistory) this.baseState.roundHistory = [];
-    if (!this.baseState.grenades) this.baseState.grenades = [];
-    this.state = this.render();
-    this.source = 'gsi';
-    this.hasGsi = true;
-    this.assignment = saved.assignment ?? {};
-    this.adr.restore(saved.adr);
-    this.lastGsiAt = saved.savedAt ?? 0;
-    console.log('[store] restored the last GSI snapshot from disk');
-    return true;
+    const parsed = hudStateSchema.safeParse(saved.state);
+    if (!parsed.success) {
+      console.warn('[store] ignoring invalid persisted snapshot');
+      return false;
+    }
+
+    try {
+      const restored = parsed.data as HudState;
+      restored.winProbability ??= ctWinProbability(restored);
+      if (!restored.roundHistory) restored.roundHistory = [];
+      if (!restored.grenades) restored.grenades = [];
+      this.radar.reset();
+      this.baseState = restored;
+      this.state = this.render();
+      this.source = 'gsi';
+      this.hasGsi = true;
+      this.assignment = saved.assignment ?? {};
+      this.adr.restore(saved.adr);
+      this.lastGsiAt = saved.savedAt ?? 0;
+      console.log('[store] restored the last GSI snapshot from disk');
+      return true;
+    } catch (error) {
+      console.warn(
+        '[store] failed to restore persisted snapshot; starting clean:',
+        error instanceof Error ? error.message : error,
+      );
+      this.baseState = null;
+      this.state = null;
+      this.hasGsi = false;
+      this.assignment = {};
+      this.adr.reset();
+      this.radar.reset();
+      return false;
+    }
   }
 
-  private scheduleSave(): void {
+  private scheduleSave(delayMs = this.saveThrottleMs): void {
     if (!this.repository || this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
       this.flush();
-    }, this.saveThrottleMs);
+    }, Math.max(0, delayMs));
     this.saveTimer.unref?.();
   }
 

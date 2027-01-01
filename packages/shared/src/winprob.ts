@@ -3,11 +3,11 @@ import type { HudState } from './index';
 /*
  * In-round CT win probability (logistic model, 51 engineered terms).
  *
- * Adapted from mortenlein/eon (ISC License, Copyright (c) Morten Lein),
- * `src/server/win-prob.js` + `src/server/data/winprob-logistic.json`:
- * trained on 3.57M reconstructed GSI states from 7,711 matches, held-out
- * calibration error 1.3 points. It is an explicit model estimate for an
- * optional analytics overlay, never presented as GSI data.
+ * Contains an adapted ISC-licensed model (Copyright (c) Morten Lein; see
+ * THIRD_PARTY_NOTICES.md): trained on 3.57M reconstructed GSI states from
+ * 7,711 matches, held-out calibration error 1.3 points. It is an explicit
+ * model estimate for an optional analytics overlay, never presented as GSI
+ * data.
  *
  * The feature vector and the engineered terms must stay identical to the
  * fitted model: x = [alive_ct, alive_t, hp_ct, hp_t, time_left, planted,

@@ -315,6 +315,48 @@ describe('ObsClient against a fake obs-websocket v5 server', () => {
     }
   });
 
+  it('uses fresh numeric scene-item ids after a same-name recreate', async () => {
+    const fake = new FakeObsServer();
+    const url = await fake.start();
+    const client = new ObsClient(url, '', {
+      requestTimeoutMs: 800,
+      reconnectDelayMs: 30,
+      maxReconnectDelayMs: 120,
+    });
+    client.start();
+    try {
+      await waitFor(() => client.status().connected);
+      await client.getSceneItems('03 Map 1');
+
+      // OBS assigns a new id when the source is removed and recreated.
+      fake.items['03 Map 1'][1].id = 22;
+      const updated = await client.setSceneItemEnabled(
+        '03 Map 1',
+        'CG - Lower Third',
+        true,
+      );
+      assert.equal(updated.sceneItemId, 22);
+      assert.equal(updated.enabled, true);
+      const requests = fake.requests.filter(
+        (entry) => entry.requestType === 'SetSceneItemEnabled',
+      );
+      assert.equal(requests.at(-1)?.requestData?.sceneItemId, 22);
+
+      fake.scenes.push('07 New Scene');
+      fake.emitEvent('SceneListChanged', { scenes: [] });
+      await waitFor(() => client.status().scenes.includes('07 New Scene'));
+
+      fake.items['03 Map 1'][0].id = 31;
+      fake.emitEvent('SceneItemCreated', { sceneName: '03 Map 1' });
+      await waitFor(
+        () => client.status().sceneItems['03 Map 1']?.[0]?.sceneItemId === 31,
+      );
+    } finally {
+      client.stop();
+      await fake.stop();
+    }
+  });
+
   it('refreshes a browser input through PressInputPropertiesButton', async () => {
     const fake = new FakeObsServer();
     const url = await fake.start();

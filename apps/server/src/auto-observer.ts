@@ -62,6 +62,20 @@ export function resolveAutoObserverConfig(
   };
 }
 
+/** Compute the next settings without mutating a live controller. */
+export function mergeAutoObserverConfig(
+  current: AutoObserverSettings,
+  patch: AutoObserverConfig,
+): AutoObserverSettings {
+  const parsed = autoObserverConfigSchema.parse(patch);
+  return {
+    ...current,
+    ...Object.fromEntries(
+      Object.entries(parsed).filter(([, value]) => value !== undefined),
+    ),
+  };
+}
+
 export interface ObserverScore {
   steamId: string;
   name: string;
@@ -254,13 +268,7 @@ export class AutoObserver {
 
   /** Merge and validate a config patch; resets transient errors on mode changes. */
   setConfig(patch: AutoObserverConfig): AutoObserverSettings {
-    const parsed = autoObserverConfigSchema.parse(patch);
-    const next: AutoObserverSettings = {
-      ...this.config,
-      ...Object.fromEntries(
-        Object.entries(parsed).filter(([, value]) => value !== undefined),
-      ),
-    };
+    const next = mergeAutoObserverConfig(this.config, patch);
     if (
       next.enabled !== this.config.enabled ||
       next.mode !== this.config.mode

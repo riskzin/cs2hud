@@ -277,13 +277,13 @@ top 164. Keep the centre clear.
   it starts with `http(s)://`, `data:` or `/` (e.g. `/assets/sponsors/dhl.png`);
   bare relative paths show as text. There is no default or mock sponsor.
 - **Radar (300px frosted card, top-left 14, radius 18)**: header overlay with
-  the series pill and map name + `MAP n` (subtle scrims), real map art
-  (SimpleRadar for Cache/Dust II/Mirage/Nuke, CS2 overview art for the rest) or
-  a schematic for unknown maps, white-ringed numbered markers = observer slot
-  + 1 (matching the strip slot numbers), focused ring, heading arrows, bomb
-  pulse, frozen death X markers, utility (layered smoke puffs, flickering
-  molotov glow + embers, in-flight grenade chips) and lower-floor art on
-  Nuke/Train/Vertigo from the focused player's height. Markers, the bomb,
+  the series pill and map name + `MAP n` (subtle scrims), bundled CS2 overview
+  art where available or a built-in schematic for other maps, white-ringed
+  numbered markers = observer slot + 1 (matching the strip slot numbers),
+  focused ring, heading arrows, bomb pulse, frozen death X markers, utility
+  (layered smoke puffs, flickering molotov glow + embers, in-flight grenade
+  chips) and lower-floor art on Train/Vertigo from the focused player's height.
+  Markers, the bomb,
   headings and in-flight grenade chips are driven every animation frame by the
   overlay motion tracker (`radar-motion.ts`: velocity prediction + critically
   damped correction; snaps on teleport / round / map change) so they stay
@@ -435,6 +435,9 @@ Validation errors return HTTP 400 with field paths (e.g. `teams.a.color: expecte
 #rrggbb`, country must be 2 characters, unsafe asset URLs rejected, unknown
 keys rejected). `PUT` replaces all overrides; `PATCH` deep-merges (teams and
 player entries merge per key, `veto` replaces); `DELETE /api/match` clears.
+`POST /api/match/reset-live` clears the live snapshot plus sticky team
+assignment, ADR and round history while keeping overrides — use it before a new
+match so returning players are no longer tied to their previous team.
 
 ### Local assets manifest and Steam avatars
 
@@ -825,7 +828,7 @@ on-screen STALE badge** on the overlay – use `/api/health` or *Live state*.
 - **Win-probability bar / `winProbability`:** the server computes a
   logistic-model estimate of the CT side winning the current round (0..1) from
   live GSI state (alive counts, HP, clock, bomb state, equipment, pistol round,
-  map side rate), adapted from `mortenlein/eon` (ISC, see
+  map side rate); the adapted model is ISC-licensed (see
   `THIRD_PARTY_NOTICES.md`). It is a model estimate for the HUD, not GSI data;
   the bar shows `<left>% WIN PROBABILITY <right>%` and is hidden when no
   estimate is present. For custom tooling `/api/state` also carries `clan`,
@@ -836,29 +839,27 @@ on-screen STALE badge** on the overlay – use `/api/health` or *Live state*.
   (`num_matches_to_win_series`, `matches_won_this_series`); veto, event, stage
   and sponsor are control-plane only. `map.num_rounds` is often missing in demo
   packets; the HUD falls back to 24.
-- **Radar:** calibrated maps only (listed above); Nuke, Train and Vertigo switch
-  to lower-floor art from the focused player's height. Unknown maps show a
-  schematic.
+- **Radar:** calibrated maps only (listed above); Train and Vertigo switch to
+  lower-floor art from the focused player's height. Maps without bundled
+  overview art show the built-in schematic.
 - **Not yet available:** a packaged installer (run from the repo with Node);
   control-room buttons for GSI install, auto-scene, triggers and auto-observer
   (API/trigger only); full 10-player data from non-demo live games; a killfeed.
 - **Licensing:** source code is MIT (see `LICENSE`). Bundled third-party and
-  game art is not relicensed by MIT: Simple Radar images (`de_cache.webp`,
-  `de_dust2.webp`, `de_mirage.webp`, `de_nuke.webp`, `de_nuke_lower.webp`) are
-  © TLDR Media, all rights reserved and included for local/private use only;
-  Counter-Strike 2 overview/radar images (`de_ancient.png`, `de_anubis.png`,
-  `de_inferno.png`, `de_overpass.png`, `de_train.png`, `de_train_lower.png`,
-  `de_vertigo.png`, `de_vertigo_lower.png`) and the weapon/grenade silhouettes
-  depict Valve's game assets. Verify permission/licensing before distributing a
-  build or using the art at a public event. See `THIRD_PARTY_NOTICES.md` for
-  exact origins and the `mortenlein/eon` (win-probability model) and
-  `drweissbrot/cs-hud` (icon glyphs) ISC notices. Player photos, team logos and
-  cam feeds are not bundled; documentation screenshots may show demo imagery.
+  game art is not relicensed by MIT: Counter-Strike 2 overview/radar images
+  (`de_ancient.png`, `de_anubis.png`, `de_inferno.png`, `de_overpass.png`,
+  `de_train.png`, `de_train_lower.png`, `de_vertigo.png`,
+  `de_vertigo_lower.png`) and the weapon/grenade silhouettes depict Valve's
+  game assets. Verify permission/licensing before distributing a build or using
+  the art at a public event. See `THIRD_PARTY_NOTICES.md` for the complete
+  copyright and ISC notices for the icon glyphs and win-probability model.
+  Player photos, team logos and cam feeds are not bundled.
 
 ## 14. API quick reference (scripting)
 
 On `http://127.0.0.1:<PORT>`: `GET /api/health`, `GET /api/state`,
-`POST /api/refresh`, `GET`/`PUT`/`PATCH`/`DELETE /api/match`, `GET /api/assets`,
+`POST /api/refresh`, `GET`/`PUT`/`PATCH`/`DELETE /api/match`,
+`POST /api/match/reset-live`, `GET /api/assets`,
 `POST /api/assets/reload`, `GET`/`POST /api/photos/steam`, `GET /api/production`
 (includes `autoScene`), `POST /api/production/scene`,
 `GET /api/production/scene-items`, `POST /api/production/item`,

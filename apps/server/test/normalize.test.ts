@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { CT_COLOR, T_COLOR, gsiPayloadSchema, type GsiPayload } from '@chudhud/shared';
-import { normalizeGsi } from '../src/normalize';
+import {
+  boundTeamAssignment,
+  MAX_TEAM_ASSIGNMENTS,
+  normalizeGsi,
+} from '../src/normalize';
 
 type Raw = Record<string, any>;
 
@@ -191,6 +195,86 @@ describe('GSI envelope schema', () => {
   it('rejects a malformed allplayers section', () => {
     const result = gsiPayloadSchema.safeParse({ allplayers: { abc: 5 } });
     assert.equal(result.success, false);
+  });
+
+  it('caps per-player weapons, world grenades, and flame data', () => {
+    const weapons = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `weapon_${index}`,
+          { name: `weapon_${index}` },
+        ]),
+      );
+    assert.equal(
+      gsiPayloadSchema.safeParse({
+        map: { name: 'de_mirage' },
+        allplayers: { p1: { weapons: weapons(32) } },
+      }).success,
+      true,
+    );
+    assert.equal(
+      gsiPayloadSchema.safeParse({
+        map: { name: 'de_mirage' },
+        allplayers: { p1: { weapons: weapons(33) } },
+      }).success,
+      false,
+    );
+
+    const entities = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `g${index}`,
+          { type: 'smoke' },
+        ]),
+      );
+    assert.equal(
+      gsiPayloadSchema.safeParse({
+        map: { name: 'de_mirage' },
+        grenades: entities(256),
+      }).success,
+      true,
+    );
+    assert.equal(
+      gsiPayloadSchema.safeParse({
+        map: { name: 'de_mirage' },
+        grenades: entities(257),
+      }).success,
+      false,
+    );
+
+    const flames = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `flame_${index}`,
+          '0, 0, 0',
+        ]),
+      );
+    assert.equal(
+      gsiPayloadSchema.safeParse({
+        map: { name: 'de_mirage' },
+        grenades: { fire: { type: 'inferno', flames: flames(80) } },
+      }).success,
+      true,
+    );
+    assert.equal(
+      gsiPayloadSchema.safeParse({
+        map: { name: 'de_mirage' },
+        grenades: { fire: { type: 'inferno', flames: flames(81) } },
+      }).success,
+      false,
+    );
+    assert.equal(
+      gsiPayloadSchema.safeParse({
+        map: { name: 'de_mirage' },
+        grenades: Object.fromEntries(
+          Array.from({ length: 5 }, (_, index) => [
+            `fire${index}`,
+            { type: 'inferno', flames: flames(80) },
+          ]),
+        ),
+      }).success,
+      false,
+    );
   });
 });
 
@@ -524,6 +608,100 @@ describe('partial packets', () => {
     const empty = packet({ round: 8, players: [] });
     const { state } = normalizeGsi(empty, null);
     assert.equal(state.focusSteamId, undefined);
+  });
+
+  it('keeps scores, phase, and bomb when a player-only packet omits them', () => {
+    const planted = normalizeGsi(
+      packet({
+        round: 0,
+        ctScore: 3,
+        tScore: 2,
+        players: [
+          ...roster('a', HALFTIME_A, 'CT'),
+          ...roster('b', HALFTIME_B, 'T'),
+        ],
+        bomb: { state: 'planted', countdown: 20, position: '-440, -2168, -168' },
+      }),
+      null,
+    );
+
+    const playerOnly: GsiPayload = {
+      player: player('a0', 'n0va', 'CT', { observer_slot: 0 }),
+    };
+    const result = normalizeGsi(
+      playerOnly,
+      planted.state,
+      planted.assignment,
+    );
+
+    assert.equal(result.state.teams.a.score, 3);
+    assert.equal(result.state.teams.b.score, 2);
+    assert.equal(result.state.phase, 'live');
+    assert.equal(result.state.bomb.state, 'planted');
+    assert.equal(result.state.bomb.countdown, 20);
+    assert.equal(result.state.round, 1);
+  });
+
+  it('processes a map-only round end and updates scores, phase, and bomb', () => {
+    const planted = normalizeGsi(
+      packet({
+        round: 0,
+        ctScore: 3,
+        tScore: 2,
+        players: [
+          ...roster('a', HALFTIME_A, 'CT'),
+          ...roster('b', HALFTIME_B, 'T'),
+        ],
+        bomb: { state: 'planted', countdown: 20, position: '-440, -2168, -168' },
+      }),
+      null,
+    );
+
+    const mapOnly: GsiPayload = {
+      map: {
+        name: 'de_mirage',
+        round: 1,
+        team_ct: { name: 'AURORA', score: 3 },
+        team_t: { name: 'VANTA', score: 4 },
+      },
+      round: { phase: 'over', bomb: 'exploded' },
+      phase_countdowns: { phase: 'over', phase_ends_in: '0' },
+      bomb: { state: 'exploded', countdown: 0 },
+    };
+    const result = normalizeGsi(mapOnly, planted.state, planted.assignment);
+
+    assert.equal(result.state.round, 1);
+    assert.equal(result.state.phase, 'over');
+    assert.equal(result.state.teams.a.score, 3);
+    assert.equal(result.state.teams.b.score, 4);
+    assert.equal(result.state.bomb.state, 'exploded');
+    assert.equal(result.state.teams.a.players.length, 5);
+    assert.equal(result.state.teams.b.players.length, 5);
+    assert.deepEqual(result.assignment, planted.assignment);
+  });
+});
+
+describe('sticky assignment lifecycle', () => {
+  it('bounds runtime assignments consistently and prioritizes the current roster', () => {
+    const existing: Record<string, 'a' | 'b'> = {};
+    for (let index = 0; index < MAX_TEAM_ASSIGNMENTS; index += 1) {
+      existing[`old${index}`] = index % 2 === 0 ? 'a' : 'b';
+    }
+    existing.newPlayer = 'a';
+    const bounded = boundTeamAssignment(existing, ['newPlayer']);
+    assert.equal(Object.keys(bounded).length, MAX_TEAM_ASSIGNMENTS);
+    assert.equal(bounded.newPlayer, 'a');
+    assert.equal('old63' in bounded, false);
+    assert.equal('old62' in bounded, true);
+  });
+
+  it('ignores prototype-polluting keys in persisted assignments', () => {
+    const unsafe = JSON.parse(
+      '{"__proto__":"a","constructor":"b","prototype":"a","safe":"b"}',
+    ) as Record<string, unknown>;
+    const bounded = boundTeamAssignment(unsafe);
+    assert.deepEqual(bounded, { safe: 'b' });
+    assert.equal(Object.getPrototypeOf(bounded), Object.prototype);
   });
 });
 

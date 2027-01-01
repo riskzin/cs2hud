@@ -230,4 +230,32 @@ describe('restart recovery', () => {
     });
     assert.equal(repo.load(), null);
   });
+
+  it('rejects a snapshot with missing nested bomb or malformed player data', () => {
+    const missingBomb = createMockState() as unknown as Record<string, unknown>;
+    delete missingBomb.bomb;
+    const badPlayer = createMockState();
+    (badPlayer.teams.a.players[0] as unknown as Record<string, unknown>).health =
+      'full';
+    for (const state of [missingBomb, badPlayer]) {
+      const repo = new JsonStateRepository(tempFile());
+      repo.save({ ...record(createMockState()), state: state as HudState });
+      assert.equal(repo.load(), null);
+    }
+  });
+
+  it('does not throw when a custom repository returns an invalid snapshot', () => {
+    const bad = {
+      ...createMockState(),
+      bomb: null,
+    } as unknown as HudState;
+    const repository = {
+      load: () => record(bad),
+      save: () => undefined,
+    };
+    assert.doesNotThrow(
+      () => new GameStore({ mock: false, repository }),
+    );
+    assert.equal(new GameStore({ mock: false, repository }).getState(), null);
+  });
 });

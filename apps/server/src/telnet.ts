@@ -19,7 +19,8 @@ export type ObserverStep = keyof typeof OBSERVER_COMMANDS;
 /** Console-safe player name: no quotes, separators, newlines, bounded length. */
 export function sanitizePlayerName(name: string): string {
   return name
-    .replace(/[";\\\r\n]/g, ' ')
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ')
+    .replace(/[";\\]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 64);
@@ -37,6 +38,7 @@ export function buildObserverStepCommand(step: ObserverStep): string {
 
 const IDLE_AFTER_OUTPUT_MS = 250;
 const DEFAULT_TIMEOUT_MS = 1500;
+export const MAX_CONSOLE_OUTPUT_BYTES = 64 * 1024;
 
 export class Cs2Console {
   constructor(
@@ -55,6 +57,7 @@ export class Cs2Console {
       socket.setEncoding('utf8');
 
       let output = '';
+      let outputBytes = 0;
       let settled = false;
       let connected = false;
       let idleTimer: NodeJS.Timeout | null = null;
@@ -82,6 +85,15 @@ export class Cs2Console {
       });
 
       socket.on('data', (chunk) => {
+        outputBytes += Buffer.byteLength(chunk, 'utf8');
+        if (outputBytes > MAX_CONSOLE_OUTPUT_BYTES) {
+          finish(
+            new Error(
+              `CS2 console output exceeded ${MAX_CONSOLE_OUTPUT_BYTES} bytes`,
+            ),
+          );
+          return;
+        }
         output += chunk;
         if (idleTimer) clearTimeout(idleTimer);
         idleTimer = setTimeout(() => finish(), IDLE_AFTER_OUTPUT_MS);

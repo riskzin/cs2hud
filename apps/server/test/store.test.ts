@@ -417,6 +417,94 @@ describe('GameStore lifecycle', () => {
     }
   });
 
+  it('does not crash when persistence fails and keeps serving memory state', () => {
+    let attempts = 0;
+    const repository: StateRepository = {
+      load: () => null,
+      save: () => {
+        attempts += 1;
+        throw new Error('disk full');
+      },
+    };
+    const store = new GameStore({
+      mock: false,
+      repository,
+      saveThrottleMs: 60_000,
+    });
+    store.setGsi(loadFixture());
+    const before = store.getState();
+    assert.doesNotThrow(() => store.flush());
+    assert.equal(store.flush(), false);
+    assert.ok(attempts >= 1);
+    assert.equal(store.getState(), before);
+    assert.equal(store.getSource(), 'gsi');
+  });
+
+  it('retries a failed persistence write and then saves successfully', () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let attempts = 0;
+      let saved = 0;
+      const repository: StateRepository = {
+        load: () => null,
+        save: () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error('temporary lock');
+          saved += 1;
+        },
+      };
+      const store = new GameStore({
+        mock: false,
+        repository,
+        saveThrottleMs: 50,
+      });
+      store.setGsi(loadFixture());
+      mock.timers.tick(50);
+      assert.equal(attempts, 1);
+      assert.equal(saved, 0);
+      assert.ok(store.getState());
+      mock.timers.tick(1000);
+      assert.equal(attempts, 2);
+      assert.equal(saved, 1);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('starts clean when loading persisted state throws', () => {
+    const repository: StateRepository = {
+      load: () => {
+        throw new Error('permission denied');
+      },
+      save: () => undefined,
+    };
+    assert.doesNotThrow(() => new GameStore({ mock: false, repository }));
+    const store = new GameStore({ mock: false, repository });
+    assert.equal(store.getState(), null);
+  });
+
+  it('resets live identity, ADR, and history while keeping overrides', () => {
+    const saved: PersistedState[] = [];
+    const repository: StateRepository = {
+      load: () => null,
+      save: (data) => saved.push(structuredClone(data)),
+    };
+    const store = new GameStore({ mock: false, repository });
+    store.setGsi(loadFixture());
+    store.setMatch({ format: 'BO3', teams: { a: { name: 'Team Liquid' } } });
+    assert.ok(store.getState()?.roundHistory !== undefined);
+
+    store.resetLiveState();
+    assert.equal(store.getState(), null);
+    assert.equal(store.getSource(), 'gsi');
+    assert.equal(store.getMatch().format, 'BO3');
+    assert.equal(store.getMatch().teams?.a?.name, 'Team Liquid');
+    const persisted = saved[saved.length - 1];
+    assert.equal(persisted.state, null);
+    assert.deepEqual(persisted.assignment, {});
+    assert.equal(persisted.match?.format, 'BO3');
+  });
+
   it('uses a control-plane format override for map-number progression', () => {
     const store = new GameStore({ mock: false });
     const fixture = loadFixture();

@@ -85,7 +85,7 @@ function HudStage({
           <BombTimer bomb={state.bomb} remaining={bombRemaining} />
         )}
 
-        <RoundHistory state={state} left={left} right={right} />
+        <RoundHistory state={state} />
 
         <Radar state={state} left={left} right={right} />
 

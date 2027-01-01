@@ -35,14 +35,10 @@ also run as a transparent Electron layer over the game without OBS.
 
 ## Screenshots
 
-![ChudHUD over Counter-Strike 2 on Cache with local player photos and team logos](docs/hud-cache.jpg)
-
-*Live CS2 demo on Cache with local manifest photos and logos (demo assets are
-not bundled).*
-
 ![ChudHUD on Nuke without player photos](docs/hud-nuke.jpg)
 
-*Nuke fixture in preview mode without photos or logos.*
+*Nuke fixture in preview mode without photos or logos. Maps without bundled
+overview art use the built-in schematic.*
 
 More overlay states and production routes are in `tests/visual/baselines/`.
 
@@ -198,7 +194,9 @@ are rejected with HTTP 400.
 The same operations and additional automation are available over HTTP:
 
 - `GET /api/health`, `GET /api/state`, `POST /api/refresh`
-- `GET`/`PUT`/`PATCH`/`DELETE /api/match`
+- `GET`/`PUT`/`PATCH`/`DELETE /api/match`, `POST /api/match/reset-live`
+  (clears the live snapshot, team assignment, ADR and round history while
+  keeping match overrides; use between matches)
 - `GET /api/assets`, `POST /api/assets/reload`
 - `GET`/`POST /api/photos/steam`
 - `GET /api/production`, `POST /api/production/scene`,
@@ -342,22 +340,16 @@ scripts/       GSI config installer script for PowerShell
 The source code in this repository is released under the **MIT License** (see
 `LICENSE`). That license does not cover bundled third-party or game art:
 
-- **Simple Radar images** (`de_cache.webp`, `de_dust2.webp`, `de_mirage.webp`,
-  `de_nuke.webp`, `de_nuke_lower.webp` under `apps/overlay/public/radars/`) are
-  from readtldr.gg/simpleradar and are © TLDR Media, all rights reserved. They
-  are included for local/private use and are not relicensed by MIT; verify
-  permission before redistributing a build or using them at a public event.
 - **Counter-Strike 2 overview/radar art** (`de_ancient.png`, `de_anubis.png`,
   `de_inferno.png`, `de_overpass.png`, `de_train.png`, `de_train_lower.png`,
   `de_vertigo.png`, `de_vertigo_lower.png`) and the weapon/grenade silhouettes
   in `apps/overlay/public/weapons/` depict Valve's game assets and remain the
   property of Valve. They are not relicensed by MIT.
-- **Icon glyphs** in `apps/overlay/public/icons/` are from
-  `drweissbrot/cs-hud` under the ISC License.
-- **Win-probability model** in `packages/shared/src/winprob.ts` is adapted from
-  `mortenlein/eon` under the ISC License.
+- **Icon glyphs** in `apps/overlay/public/icons/` are distributed under the ISC
+  License.
+- **Win-probability model** in `packages/shared/src/winprob.ts` contains an
+  adapted model distributed under the ISC License.
 
 Player photos, team logos and webcam feeds are not bundled; the local assets
-manifest is gitignored, and screenshots may show demo imagery that is not part
-of the repository. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for
-the full notices and license texts.
+manifest is gitignored. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
+for the full copyright notices and license texts.

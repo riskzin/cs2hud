@@ -18,7 +18,9 @@ import { AssetLibrary } from './assets';
 import {
   AutoObserver,
   autoObserverConfigSchema,
+  mergeAutoObserverConfig,
 } from './auto-observer';
+import { writeFileAtomic } from './atomic-write';
 import {
   autoSceneConfigSchema,
   autoSceneEvent,
@@ -314,7 +316,7 @@ async function runTrigger(
     case 'gsi-install': {
       const cfg = await buildGsiConfig(gsiInstallOptions());
       const result = await installGsiConfig(cfg);
-      return { installed: result.installed };
+      return { installed: result.installed, failed: result.failed };
     }
     default:
       throw new HttpError(400, 'Unsupported trigger action');
@@ -761,20 +763,13 @@ app.put('/api/observer/auto', async (req, res) => {
     return;
   }
 
-  const settings = autoObserver.setConfig(parsed.data);
+  const previous = autoObserver.getConfig();
+  const next = mergeAutoObserverConfig(previous, parsed.data);
   try {
-    await mkdir(path.dirname(autoObserverFile), { recursive: true });
-    await writeFile(
+    await writeFileAtomic(
       autoObserverFile,
-      JSON.stringify(settings, null, 2),
-      'utf8',
+      JSON.stringify(next, null, 2),
     );
-    res.json({
-      ok: true,
-      file: autoObserverFile,
-      config: settings,
-      status: autoObserver.snapshot(),
-    });
   } catch (error) {
     res.status(500).json({
       ok: false,
@@ -782,10 +777,19 @@ app.put('/api/observer/auto', async (req, res) => {
         error instanceof Error
           ? error.message
           : 'Could not save auto-observer config',
-      config: settings,
+      config: autoObserver.getConfig(),
       status: autoObserver.snapshot(),
     });
+    return;
   }
+
+  const settings = autoObserver.setConfig(next);
+  res.json({
+    ok: true,
+    file: autoObserverFile,
+    config: settings,
+    status: autoObserver.snapshot(),
+  });
 });
 
 app.post('/api/observer/auto/accept', async (_req, res) => {
@@ -974,8 +978,10 @@ app.put('/api/production/auto-scene', async (req, res) => {
   }
 
   try {
-    await mkdir(path.dirname(autoSceneFile), { recursive: true });
-    await writeFile(autoSceneFile, JSON.stringify(parsed.data, null, 2), 'utf8');
+    await writeFileAtomic(
+      autoSceneFile,
+      JSON.stringify(parsed.data, null, 2),
+    );
     autoScene = parsed.data;
     res.json({
       ok: true,
@@ -990,19 +996,26 @@ app.put('/api/production/auto-scene', async (req, res) => {
         error instanceof Error
           ? error.message
           : 'Could not save auto-scene config',
+      config: autoScene,
     });
   }
 });
 
 app.delete('/api/production/auto-scene', async (_req, res) => {
-  autoScene = {};
   try {
-    await mkdir(path.dirname(autoSceneFile), { recursive: true });
-    await writeFile(autoSceneFile, JSON.stringify({}, null, 2), 'utf8');
-  } catch {
-    // The in-memory config is cleared even if the file cannot be written.
+    await writeFileAtomic(autoSceneFile, JSON.stringify({}, null, 2));
+    autoScene = {};
+    res.json({ ok: true, file: autoSceneFile, config: autoScene });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      error:
+        error instanceof Error
+          ? error.message
+          : 'Could not clear auto-scene config',
+      config: autoScene,
+    });
   }
-  res.json({ ok: true, file: autoSceneFile, config: autoScene });
 });
 
 /* ------------------------------------------------------------------ *
@@ -1047,6 +1060,16 @@ app.patch('/api/match', (req, res) => {
 app.delete('/api/match', (_req, res) => {
   store.setMatch({});
   res.json({ ok: true, match: store.getMatch() });
+});
+
+app.post('/api/match/reset-live', (_req, res) => {
+  store.resetLiveState();
+  res.json({
+    ok: true,
+    match: store.getMatch(),
+    source: store.getSource(),
+    state: store.getState(),
+  });
 });
 
 /* ------------------------------------------------------------------ *

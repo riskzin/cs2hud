@@ -36,6 +36,7 @@
     "visual": "node tests/visual/run.mjs",
     "visual:update": "node tests/visual/run.mjs --update",
     "check": "npm run typecheck && npm test && npm run build",
+    "check:public": "node scripts/check-public-export.mjs",
     "typecheck": "npm --workspace @chudhud/shared run typecheck && npm --workspace @chudhud/server run typecheck && npm --workspace @chudhud/overlay run typecheck && npm --workspace @chudhud/layer run typecheck"
   },
   "devDependencies": {

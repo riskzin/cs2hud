@@ -1,28 +1,19 @@
 import type { CSSProperties } from 'react';
-import type { HudState, TeamState } from '@chudhud/shared';
+import type { HudState } from '@chudhud/shared';
 import { BombIcon, DefuseIcon, SkullIcon, TimeIcon } from '@/components/icons';
 import { readableInk, teamSurface } from '@/lib/color';
+import {
+  roundHistoryMethod,
+  roundHistoryWinner,
+} from '@/lib/round-history';
 
-function methodLabel(method: string): string {
-  if (method === 'bomb' || method === 'defuse' || method === 'time') {
-    return method;
-  }
-  return 'elimination';
-}
+const UNKNOWN_COLOR = '#8fa3b5';
 
 /**
  * Round history for timeouts/downtime. Winners and methods are inferred
  * server-side from score changes and GSI round_wins data.
  */
-export function RoundHistory({
-  state,
-  left,
-  right,
-}: {
-  state: HudState;
-  left: TeamState;
-  right: TeamState;
-}) {
+export function RoundHistory({ state }: { state: HudState }) {
   const history = state.roundHistory ?? [];
   if (state.phase !== 'paused' || history.length === 0) {
     return null;
@@ -37,21 +28,25 @@ export function RoundHistory({
 
       <div className="rh-list">
         {history.map((result) => {
-          const team = result.winner === 'a' ? left : right;
-          const method = methodLabel(result.method);
+          const team = roundHistoryWinner(result, state.teams);
+          const method = roundHistoryMethod(result.method);
+          const color = team?.color ?? UNKNOWN_COLOR;
+          const surface = teamSurface(color);
 
           return (
             <span
               key={result.round}
-              className="rh-chip"
+              className={`rh-chip ${team ? '' : 'is-unknown'}`}
               style={
                 {
-                  '--team-color': team.color,
-                  '--team-surface': teamSurface(team.color),
-                  '--team-ink': readableInk(teamSurface(team.color)),
+                  '--team-color': color,
+                  '--team-surface': surface,
+                  '--team-ink': readableInk(surface),
                 } as CSSProperties
               }
-              title={`Round ${result.round}: ${team.name} (${method}) — ${result.scoreA}:${result.scoreB}`}
+              title={`Round ${result.round}: ${
+                team ? team.name : 'Unknown winner'
+              } (${method}) — ${result.scoreA}:${result.scoreB}`}
             >
               <b>{result.round}</b>
               <span className="rh-method">
@@ -61,8 +56,12 @@ export function RoundHistory({
                   <DefuseIcon size={11} />
                 ) : method === 'time' ? (
                   <TimeIcon size={11} />
-                ) : (
+                ) : method === 'elimination' ? (
                   <SkullIcon size={11} />
+                ) : (
+                  <span className="rh-method-unknown" aria-label="unknown">
+                    ?
+                  </span>
                 )}
               </span>
             </span>

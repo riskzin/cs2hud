@@ -4,13 +4,11 @@ ChudHUD's source code is released under the MIT License (see `LICENSE`). The
 third-party code and assets listed below are included in this repository under
 their own terms; the MIT License does not apply to them.
 
-## Round win probability — mortenlein/eon
+## Round win probability — ISC License
 
 The CT round win-probability estimate in `packages/shared/src/winprob.ts`
 (logistic model, 51 engineered terms, including the Firepower bar on the HUD)
-is adapted from [mortenlein/eon](https://github.com/mortenlein/eon)
-(`src/server/win-prob.js` + `src/server/data/winprob-logistic.json`), which is
-distributed under the ISC License:
+contains an adapted model distributed under the ISC License:
 
 ```text
 ISC License
@@ -30,11 +28,10 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## Icon glyphs — drweissbrot/cs-hud
+## Icon glyphs — ISC License
 
 The icon glyphs in `apps/overlay/public/icons` (`armor.svg`,
 `armor-helmet.svg`, `bomb.svg`, `dead.svg`, `defuse.svg` and `time.svg`) are
-from [drweissbrot/cs-hud](https://github.com/drweissbrot/cs-hud), which is
 distributed under the ISC License:
 
 ```text
@@ -57,23 +54,6 @@ PERFORMANCE OF THIS SOFTWARE.
 
 Other original ChudHUD artwork (UI graphics, packaging icon files and the
 overlay styles) is covered by the repository's MIT License.
-
-## Simple Radar map images — TLDR Media / readtldr.gg
-
-The following radar images under `apps/overlay/public/radars/` are derived
-from Simple Radar (<https://readtldr.gg/simpleradar>):
-
-- `de_cache.webp`
-- `de_dust2.webp`
-- `de_mirage.webp`
-- `de_nuke.webp`
-- `de_nuke_lower.webp`
-
-Simple Radar imagery is © TLDR Media, all rights reserved. It is included here
-for local/private broadcast use only, is not open source, and is not relicensed
-by the MIT License. Confirm permission and terms before redistributing a build
-or using the art at a public event; replace these files with art you are
-licensed to use if necessary.
 
 ## Counter-Strike 2 art — Valve Corporation
 
@@ -107,13 +87,6 @@ silhouettes described in the source as silhouettes from the CS2 files):
 
 Verify Valve's terms and event/league rules before redistributing these assets
 or using them at a public event.
-
-## Screenshots and demo imagery
-
-Screenshots in `docs/` and `tests/visual/baselines/` are documentation captures
-of the HUD. `docs/hud-cache.jpg` shows demo player photos and team logos loaded
-from a local asset manifest that is not part of this repository; those marks
-and photos remain the property of their respective owners.
 
 ## npm dependencies
 

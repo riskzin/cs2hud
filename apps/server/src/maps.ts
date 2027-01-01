@@ -8,8 +8,7 @@
  *   y = (pos_y - world.y) / scale / 1024
  *
  * Bombsite centers are the overview bombsite volumes reduced to their center
- * point. Values cross-checked against drweissbrot/cs-hud (ISC); the numbers
- * themselves are map data shipped with the game.
+ * point. The numbers themselves are map data shipped with the game.
  */
 
 export interface Vec3 {

@@ -36,6 +36,7 @@ import { ServerHarness, findFreePort } from './lib/server.mjs';
 import { Recorder, createT, watchPage } from './lib/checks.mjs';
 import { loadBaseFixtures } from './lib/fixtures.mjs';
 import { SCENARIOS } from './lib/scenarios.mjs';
+import { prepareOwnedDirectory } from '../../scripts/lib/safe-dir.mjs';
 
 const HARNESS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const HARNESS_REPO_ROOT = path.resolve(HARNESS_DIR, '..', '..');
@@ -123,7 +124,8 @@ Options:
   --headed              Show the browser window (default: headless)
   --max-diff=<ratio>    Override allowed differing-pixel ratio for baselines
                         (default 0.0005 per screenshot)
-  --data-dir=<dir>      Throwaway dir for state.json + generated assets
+  --data-dir=<dir>      Throwaway dir for state.json + generated assets; cleaned
+                        only when empty/new or marked by a prior harness run
                         (default: ${path.join(os.tmpdir(), 'chudhud-visual-qa')})
   --verbose, -v         Print every check, not just failures
   --list                List scenarios and exit
@@ -255,8 +257,11 @@ async function main() {
   rmSync(ARTIFACTS_DIR, { recursive: true, force: true });
   mkdirSync(ARTIFACTS_DIR, { recursive: true });
   mkdirSync(BASELINES_DIR, { recursive: true });
-  rmSync(opts.dataDir, { recursive: true, force: true });
-  mkdirSync(opts.dataDir, { recursive: true });
+  prepareOwnedDirectory(opts.dataDir, {
+    marker: '.chudhud-visual-data',
+    markerContent: 'chudhud visual QA throwaway data\n',
+    protectedPaths: [appRoot, HARNESS_REPO_ROOT, os.homedir()],
+  });
 
   let tools = null;
   let browserInfo = null;

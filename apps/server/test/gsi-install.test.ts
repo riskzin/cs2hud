@@ -268,12 +268,42 @@ describe('GSI config installation', () => {
     assert.equal(updated.changed, true);
     assert.equal(readFileSync(updated.path, 'utf8'), content);
     assert.ok(updated.backupPath);
-    assert.ok(updated.backupPath.endsWith(`${GSI_CONFIG_FILENAME}.bak`));
+    assert.match(
+      path.basename(updated.backupPath),
+      new RegExp(`^${GSI_CONFIG_FILENAME.replace(/\./g, '\\.')}\\.bak-`),
+    );
     assert.equal(readFileSync(updated.backupPath, 'utf8'), 'old content');
 
     const again = await installGsiConfigInto(cfgDir, content);
     assert.equal(again.changed, false);
     assert.equal(again.backupPath, undefined);
+  });
+
+  it('keeps earlier rollback copies when installing another revision', async () => {
+    const cfgDir = tempDir();
+    await installGsiConfigInto(cfgDir, 'first content');
+    const second = await installGsiConfigInto(cfgDir, 'second content');
+    const third = await installGsiConfigInto(cfgDir, 'third content');
+    assert.ok(second.backupPath);
+    assert.ok(third.backupPath);
+    assert.notEqual(second.backupPath, third.backupPath);
+    assert.equal(readFileSync(second.backupPath, 'utf8'), 'first content');
+    assert.equal(readFileSync(third.backupPath, 'utf8'), 'second content');
+  });
+
+  it('reports a partial multi-install failure without hiding successful targets', async () => {
+    const root = tempDir();
+    const libraryA = tempDir();
+    const libraryB = tempDir();
+    const cfgA = fakeCs2CfgDir(libraryA);
+    const cfgB = fakeCs2CfgDir(libraryB);
+    mkdirSync(path.join(cfgB, GSI_CONFIG_FILENAME));
+    writeLibraryFolders(root, [libraryA, libraryB]);
+
+    const result = await installGsiConfig(content, { steamRoots: [root] });
+    assert.equal(result.installed.length, 1);
+    assert.equal(result.failed?.length, 1);
+    assert.equal(readFileSync(path.join(cfgA, GSI_CONFIG_FILENAME), 'utf8'), content);
   });
 
   it('does not create a backup for a first install', async () => {

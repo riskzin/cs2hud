@@ -11,8 +11,8 @@ import { createMockState } from '@chudhud/shared';
 import { GameStore } from '../src/store';
 
 /*
- * Reference probabilities computed by the Python fit for the Eon model
- * (mortenlein/eon tests/unit/fixtures/winprob-fixtures.json, ISC License).
+ * Reference probabilities computed by the original model's Python fit.
+ * The adapted model and fixtures are ISC-licensed; see THIRD_PARTY_NOTICES.md.
  */
 const REFERENCE_CASES: Array<{ x: number[]; pCt: number }> = [
   { x: [5, 5, 5.0, 5.0, 1.0, 0, 0, 20.0, 18.5, 0, 0.529], pCt: 0.5132689561457032 },

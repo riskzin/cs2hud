@@ -73,10 +73,10 @@ function expectClean(t, label, diag) {
   );
 }
 
-function expectImagesLoaded(t, label, report) {
+function expectImagesLoaded(t, label, report, { allowEmpty = false } = {}) {
   t.ok(
     `${label}: all images loaded (${report.total} found)`,
-    report.total > 0 && report.broken.length === 0,
+    (allowEmpty || report.total > 0) && report.broken.length === 0,
     report.total === 0
       ? 'no <img> elements rendered'
       : `broken: ${report.broken.map((img) => `${img.className || 'img'} ${img.src}`).join(', ')}`,
@@ -257,7 +257,8 @@ async function assertNukeLive(t, page, { prefix, state }) {
   t.includes(`${prefix}radar map header`, await textOf(page, '.radar-map'), 'NUKE');
   t.eq(`${prefix}radar map number`, await textOf(page, '.radar-map em'), 'MAP 1');
   t.eq(`${prefix}radar footer legend`, await textsOf(page, '.radar-foot > span'), ['AUR CT', 'VAN T', 'A / B']);
-  t.eq(`${prefix}radar image`, await attrOf(page, '.radar-map-image', 'src'), '/radars/de_nuke.webp');
+  t.eq(`${prefix}radar schematic fallback`, await countOf(page, '.radar-schematic'), 1);
+  t.eq(`${prefix}no radar image without bundled art`, await countOf(page, '.radar-map-image'), 0);
   t.eq(`${prefix}radar markers = alive players with radar`, await countOf(page, '.radar-marker:not(.is-dead):not(.radar-marker--bomb)'), 10);
   t.eq(`${prefix}radar dead markers`, await countOf(page, '.radar-marker.is-dead'), 0);
   t.eq(`${prefix}radar marker numbers (observer slot + 1)`, await textsOf(page, '.radar-marker .marker-dot b'), [
@@ -268,7 +269,7 @@ async function assertNukeLive(t, page, { prefix, state }) {
   t.eq(`${prefix}no bomb marker (bomb carried)`, await countOf(page, '.radar-marker--bomb'), 0);
   t.eq(`${prefix}no bomb timer (bomb carried)`, await countOf(page, '.bomb-timer'), 0);
   t.eq(`${prefix}no round history while live`, await countOf(page, '.round-history'), 0);
-  expectImagesLoaded(t, `${prefix}hud`, await imageReport(page));
+  expectImagesLoaded(t, `${prefix}hud`, await imageReport(page), { allowEmpty: true });
 
   /* Team strips: 300px bottom-corner cards, 40px header + five 50px rows, no photos */
   t.eq(`${prefix}strip headers`, await countOf(page, '.strip-head'), 2);
@@ -347,14 +348,15 @@ async function assertMiragePlanted(t, page, { prefix, state, mapNumber = 1, even
   t.includes(`${prefix}radar map header`, await textOf(page, '.radar-map'), 'MIRAGE');
   t.eq(`${prefix}radar map number`, await textOf(page, '.radar-map em'), `MAP ${mapNumber}`);
   t.eq(`${prefix}radar footer legend`, await textsOf(page, '.radar-foot > span'), ['AUR CT', 'VAN T', 'A / B']);
-  t.eq(`${prefix}radar image`, await attrOf(page, '.radar-map-image', 'src'), '/radars/de_mirage.webp');
+  t.eq(`${prefix}radar schematic fallback`, await countOf(page, '.radar-schematic'), 1);
+  t.eq(`${prefix}no radar image without bundled art`, await countOf(page, '.radar-map-image'), 0);
   t.eq(`${prefix}radar markers = alive players with radar`, await countOf(page, '.radar-marker:not(.is-dead):not(.radar-marker--bomb)'), 3);
   t.eq(`${prefix}radar dead markers`, await countOf(page, '.radar-marker.is-dead'), 1);
   t.eq(`${prefix}radar dead X`, await countOf(page, '.radar-marker.is-dead .marker-x'), 1);
   t.eq(`${prefix}radar bomb marker`, await countOf(page, '.radar-marker--bomb'), 1);
   t.eq(`${prefix}radar focused ring`, await countOf(page, '.radar-marker.is-focused .marker-ring'), 1);
   t.eq(`${prefix}radar heading arrows (legacy forward ignored)`, await countOf(page, '.radar-marker .marker-heading'), 0);
-  expectImagesLoaded(t, `${prefix}hud`, await imageReport(page));
+  expectImagesLoaded(t, `${prefix}hud`, await imageReport(page), { allowEmpty: true });
 
   /* Team strips: partial roster, dead onyx row */
   t.eq(`${prefix}player rows (partial 2v2)`, await countOf(page, '.player-row'), 4);
@@ -720,7 +722,8 @@ export const SCENARIOS = [
       await reloaded;
       await waitCount(page, '.radar-marker', 10);
       await settle(page, 150);
-      t.eq('overlay reloaded after refresh (nuke image)', await attrOf(page, '.radar-map-image', 'src'), '/radars/de_nuke.webp');
+      t.eq('overlay reloaded after refresh (nuke schematic)', await countOf(page, '.radar-schematic'), 1);
+      t.eq('overlay reloaded without legacy radar image', await countOf(page, '.radar-map-image'), 0);
       t.eq('overlay reloaded after refresh (score)', await textsOf(page, '.score-block'), ['2', '0']);
       t.eq('overlay reloaded after refresh (round)', await textOf(page, '.round-label'), 'ROUND 3/24');
 
@@ -886,7 +889,7 @@ export const SCENARIOS = [
 
       const images = await imageReport(page);
       expectImagesLoaded(t, 'identity hud', images);
-      t.eq('identity: 16 images render (radar + 4 logos + 10 portraits + cam)', images.total, 16);
+      t.eq('identity: 15 images render (4 logos + 10 portraits + cam; schematic radar)', images.total, 15);
 
       await checkHudLayout(t, page, { prefix: 'identity: ' });
       await checkNoDocumentOverflow(t, page, 'identity: no document overflow');
@@ -970,7 +973,7 @@ export const SCENARIOS = [
       {
         let a = 0;
         let b = 0;
-        const display = { bomb: 'bomb', defuse: 'defuse', unknown: 'elimination', elimination: 'elimination', time: 'time' };
+        const display = { bomb: 'bomb', defuse: 'defuse', unknown: 'unknown', elimination: 'elimination', time: 'time' };
         HISTORY_WINNERS.forEach((winner, index) => {
           if (winner === 'a') a += 1;
           else b += 1;
@@ -999,14 +1002,15 @@ export const SCENARIOS = [
         t.eq(`${prefix}history chip titles (winner + method + score)`, chipTitles, expectedTitles);
         t.eq(`${prefix}chip 1 (team A) border color`, await styleOf(page, '.rh-chip:nth-child(1)', 'border-bottom-color'), CT_RGB);
         t.eq(`${prefix}chip 2 (team B) border color`, await styleOf(page, '.rh-chip:nth-child(2)', 'border-bottom-color'), T_RGB);
-        t.eq(`${prefix}chip method markers`, await countOf(page, '.rh-chip .rh-method .asset-icon'), 8);
+        t.eq(`${prefix}chip method markers`, await countOf(page, '.rh-chip .rh-method .asset-icon'), 6);
+        t.eq(`${prefix}unknown methods shown honestly`, await textsOf(page, '.rh-method-unknown'), ['?', '?']);
         t.eq(`${prefix}bomb timer hidden while paused`, await countOf(page, '.bomb-timer'), 0);
         t.eq(`${prefix}bomb marker hidden`, await countOf(page, '.radar-marker--bomb'), 0);
         t.eq(`${prefix}radar markers = 10 alive`, await countOf(page, '.radar-marker:not(.is-dead):not(.radar-marker--bomb)'), 10);
         t.eq(`${prefix}no dead markers`, await countOf(page, '.radar-marker.is-dead'), 0);
         t.eq(`${prefix}focused player`, await textOf(page, '.focused-name-main'), 'player00');
         t.eq(`${prefix}focused K/A/D/ADR (ADR accumulated over 8 rounds)`, await textsOf(page, '.focused-stats b'), ['4', '1', '0', String(seq.expectedAdr)]);
-        expectImagesLoaded(t, `${prefix}timeout hud`, await imageReport(page));
+        expectImagesLoaded(t, `${prefix}timeout hud`, await imageReport(page), { allowEmpty: true });
         await checkHudLayout(t, page, { prefix, optional: ['.round-history'] });
         await checkNoDocumentOverflow(t, page, `${prefix}no document overflow`);
         await checkTruncation(
@@ -1258,8 +1262,9 @@ export const SCENARIOS = [
         t.eq(`${p}radar footer legend`, await textsOf(page, '.radar-foot > span'), ['AUR CT', 'VAN T', 'A / B']);
         t.eq(`${p}alive markers = 10`, await countOf(page, '.radar-marker:not(.is-dead):not(.radar-marker--bomb)'), 10);
         t.eq(`${p}marker numbers`, await textsOf(page, '.radar-marker .marker-dot b'), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
-        t.eq(`${p}radar image`, await attrOf(page, '.radar-map-image', 'src'), '/radars/de_nuke.webp');
-        expectImagesLoaded(t, p, await imageReport(page));
+        t.eq(`${p}radar schematic fallback`, await countOf(page, '.radar-schematic'), 1);
+        t.eq(`${p}no radar image without bundled art`, await countOf(page, '.radar-map-image'), 0);
+        expectImagesLoaded(t, p, await imageReport(page), { allowEmpty: true });
         const snap = await checkInViewport(t, page, ['.prod-radar-wrap'], { prefix: p, tolerance: 0.25 });
         const wrap = snap.boxes['.prod-radar-wrap'];
         const expectedSide = label === '720p' ? 570 : 720;

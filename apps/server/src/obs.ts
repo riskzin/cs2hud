@@ -76,6 +76,7 @@ export interface ObsBatchOptions {
  * high-volume transition/filter/media/vendor stream).
  */
 export const OBS_EVENT_SUBSCRIPTIONS = 1231;
+export const MAX_OBS_MESSAGE_BYTES = 1024 * 1024;
 
 const EXECUTION_TYPES: Record<NonNullable<ObsBatchOptions['executionType']>, number> = {
   SerialRealtime: 0,
@@ -271,29 +272,48 @@ export class ObsClient {
     sourceName: string,
     enabled: boolean,
   ): Promise<ObsSceneItem> {
-    let items = this.sceneItems.get(sceneName);
-    if (!items) items = await this.getSceneItems(sceneName);
-    let item = items.find((entry) => entry.sourceName === sourceName);
-    if (!item) {
-      items = await this.getSceneItems(sceneName);
-      item = items.find((entry) => entry.sourceName === sourceName);
-    }
-    if (!item) {
-      throw new ObsRequestError(
-        `Scene item "${sourceName}" was not found in scene "${sceneName}"`,
-        600,
-        undefined,
-        'SetSceneItemEnabled',
-      );
-    }
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      // Always refresh immediately before mutation: OBS assigns a new numeric
+      // sceneItemId when a source is removed and recreated with the same name.
+      const items = await this.getSceneItems(sceneName);
+      const item = items.find((entry) => entry.sourceName === sourceName);
+      if (!item) {
+        throw new ObsRequestError(
+          `Scene item "${sourceName}" was not found in scene "${sceneName}"`,
+          600,
+          undefined,
+          'SetSceneItemEnabled',
+        );
+      }
 
-    await this.request('SetSceneItemEnabled', {
-      sceneName,
-      sceneItemId: item.sceneItemId,
-      sceneItemEnabled: enabled,
-    });
-    item.enabled = enabled;
-    return { ...item };
+      try {
+        await this.request('SetSceneItemEnabled', {
+          sceneName,
+          sceneItemId: item.sceneItemId,
+          sceneItemEnabled: enabled,
+        });
+      } catch (error) {
+        if (
+          attempt === 0 &&
+          error instanceof ObsRequestError &&
+          error.code === 600
+        ) {
+          continue;
+        }
+        throw error;
+      }
+      const cached = this.sceneItems
+        .get(sceneName)
+        ?.find((entry) => entry.sceneItemId === item.sceneItemId);
+      if (cached) cached.enabled = enabled;
+      return { ...item, enabled };
+    }
+    throw new ObsRequestError(
+      `Scene item "${sourceName}" changed during update in scene "${sceneName}"`,
+      600,
+      undefined,
+      'SetSceneItemEnabled',
+    );
   }
 
   /** Press the browser-source "Refresh cache of current page" button. */
@@ -347,7 +367,10 @@ export class ObsClient {
 
     let socket: WebSocket;
     try {
-      socket = new WebSocket(this.url);
+      socket = new WebSocket(this.url, {
+        maxPayload: MAX_OBS_MESSAGE_BYTES,
+        handshakeTimeout: this.requestTimeoutMs,
+      });
     } catch (cause) {
       this.error = cause instanceof Error ? cause.message : 'Invalid OBS URL';
       this.errorCode = 'OBS_OFFLINE';
@@ -562,6 +585,28 @@ export class ObsClient {
         if (item) item.enabled = Boolean(data.sceneItemEnabled);
         return;
       }
+      case 'SceneListChanged':
+      case 'SceneCreated':
+      case 'SceneRemoved':
+      case 'SceneNameChanged': {
+        if (eventType === 'SceneNameChanged') this.sceneItems.clear();
+        void this.refreshScenes().catch(() => undefined);
+        return;
+      }
+      case 'SceneItemCreated':
+      case 'SceneItemRemoved':
+      case 'SceneItemListReindexed': {
+        const sceneName = typeof data.sceneName === 'string' ? data.sceneName : '';
+        if (!sceneName) return;
+        this.sceneItems.delete(sceneName);
+        void this.getSceneItems(sceneName).catch(() => undefined);
+        return;
+      }
+      case 'InputCreated':
+      case 'InputRemoved':
+      case 'InputNameChanged':
+        void this.refreshInputs().catch(() => undefined);
+        return;
       default:
         return;
     }

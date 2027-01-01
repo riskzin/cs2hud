@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { writeFileAtomic } from './atomic-write';
 
 /**
  * CS2 GSI config installation.
@@ -41,6 +43,12 @@ export interface GsiInstallResult {
   bytes: number;
   /** Where the previous config was backed up before an overwrite. */
   backupPath?: string;
+}
+
+export interface GsiInstallFailure {
+  cfgDir: string;
+  path: string;
+  error: string;
 }
 
 const execFileAsync = promisify(execFile);
@@ -336,10 +344,10 @@ export async function installGsiConfigInto(
   let backupPath: string | undefined;
   if (changed) {
     if (previous !== null) {
-      backupPath = `${target}.bak`;
-      await writeFile(backupPath, previous, 'utf8');
+      backupPath = `${target}.bak-${Date.now()}-${randomUUID().slice(0, 8)}`;
+      await writeFile(backupPath, previous, { encoding: 'utf8', flag: 'wx' });
     }
-    await writeFile(target, content, 'utf8');
+    await writeFileAtomic(target, content);
   }
   return {
     path: target,
@@ -353,7 +361,11 @@ export async function installGsiConfigInto(
 export async function installGsiConfig(
   content: string,
   options: { cfgDir?: string; steamRoots?: string[] } = {},
-): Promise<{ installed: GsiInstallResult[]; candidates: Cs2InstallCandidate[] }> {
+): Promise<{
+  installed: GsiInstallResult[];
+  failed: GsiInstallFailure[];
+  candidates: Cs2InstallCandidate[];
+}> {
   // An explicitly supplied cfgDir must exist; otherwise a typo would silently
   // install only into auto-detected installs instead of failing with 400.
   const customCfgDir = options.cfgDir?.trim();
@@ -376,8 +388,23 @@ export async function installGsiConfig(
   }
 
   const installed: GsiInstallResult[] = [];
+  const failed: GsiInstallFailure[] = [];
   for (const candidate of targets) {
-    installed.push(await installGsiConfigInto(candidate.cfgDir, content));
+    try {
+      installed.push(await installGsiConfigInto(candidate.cfgDir, content));
+    } catch (error) {
+      failed.push({
+        cfgDir: candidate.cfgDir,
+        path: path.join(candidate.cfgDir, GSI_CONFIG_FILENAME),
+        error: error instanceof Error ? error.message : 'Install failed',
+      });
+    }
   }
-  return { installed, candidates };
+  if (installed.length === 0 && failed.length > 0) {
+    const details = failed
+      .map((entry) => `${entry.path}: ${entry.error}`)
+      .join('; ');
+    throw new Error(`Could not install GSI config: ${details}`);
+  }
+  return { installed, failed, candidates };
 }

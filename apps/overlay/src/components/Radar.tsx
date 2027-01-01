@@ -22,25 +22,20 @@ interface RadarProps {
 }
 
 /*
- * SimpleRadar art for the four maps it ships; CS2 overview art for the rest.
- * Nuke/Train/Vertigo have separate lower floors, chosen by the focused
+ * Bundled CS2 overview art for supported maps; other maps use the schematic
+ * below. Train/Vertigo have separate lower floors, chosen by the focused
  * player's height.
  */
 const RADAR_IMAGES: Record<string, string> = {
   de_ancient: '/radars/de_ancient.png',
   de_anubis: '/radars/de_anubis.png',
-  de_cache: '/radars/de_cache.webp',
-  de_dust2: '/radars/de_dust2.webp',
   de_inferno: '/radars/de_inferno.png',
-  de_mirage: '/radars/de_mirage.webp',
-  de_nuke: '/radars/de_nuke.webp',
   de_overpass: '/radars/de_overpass.png',
   de_train: '/radars/de_train.png',
   de_vertigo: '/radars/de_vertigo.png',
 };
 
 const LOWER_FLOORS: Record<string, { below: number; image: string }> = {
-  de_nuke: { below: -495, image: '/radars/de_nuke_lower.webp' },
   de_train: { below: -50, image: '/radars/de_train_lower.png' },
   de_vertigo: { below: 11700, image: '/radars/de_vertigo_lower.png' },
 };

@@ -4,6 +4,7 @@ import { createMockState, type HudState, type PlayerState } from '@chudhud/share
 import {
   AutoObserver,
   autoObserverConfigSchema,
+  mergeAutoObserverConfig,
   resolveAutoObserverConfig,
   scoreObserverCandidates,
   type AutoObserverConfig,
@@ -192,6 +193,26 @@ describe('AutoObserver controller', () => {
       autoObserverConfigSchema.safeParse({ extra: 1 }).success,
       false,
     );
+  });
+
+  it('computes a config patch without mutating live settings', () => {
+    const { observer } = setup({
+      enabled: false,
+      mode: 'suggest',
+      minDwellMs: 1000,
+    });
+    const before = observer.getConfig();
+    const next = mergeAutoObserverConfig(before, {
+      enabled: true,
+      mode: 'auto',
+      margin: 0.8,
+    });
+    assert.equal(next.enabled, true);
+    assert.equal(next.mode, 'auto');
+    assert.equal(next.margin, 0.8);
+    assert.equal(next.minDwellMs, 1000);
+    assert.equal(observer.getConfig().enabled, false);
+    assert.equal(observer.getConfig().mode, 'suggest');
   });
 
   it('never sends commands while disabled or in suggest mode', async () => {

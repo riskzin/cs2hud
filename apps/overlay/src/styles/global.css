@@ -695,7 +695,20 @@ a {
 
 .rh-method {
   display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 11px;
   opacity: 0.85;
+}
+
+.rh-method-unknown {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 11px;
+}
+
+.rh-chip.is-unknown {
+  border: 1px dashed var(--hairline);
 }
 
 /* ------------------------------------------------------------------ *

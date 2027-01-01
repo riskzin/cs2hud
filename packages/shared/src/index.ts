@@ -262,6 +262,14 @@ export interface HudState {
  * ------------------------------------------------------------------ */
 
 export const MAX_GSI_PLAYERS = 32;
+export const MAX_GSI_WEAPONS = 32;
+export const MAX_GSI_WORLD_GRENADES = 256;
+export const MAX_GSI_FLAMES_PER_GRENADE = 80;
+export const MAX_GSI_TOTAL_FLAMES = 320;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 export const gsiPayloadSchema = z
   .object({
@@ -290,6 +298,45 @@ export const gsiPayloadSchema = z
       !payload.allplayers ||
       Object.keys(payload.allplayers).length <= MAX_GSI_PLAYERS,
     { message: `Too many players in GSI payload (max ${MAX_GSI_PLAYERS})` },
+  )
+  .refine(
+    (payload) => {
+      const records = [
+        payload.player,
+        ...Object.values(payload.allplayers ?? {}),
+      ].filter((record) => record !== undefined);
+      return records.every((record) => {
+        if (!isPlainRecord(record)) return false;
+        const weapons = record.weapons;
+        return (
+          weapons === undefined ||
+          (isPlainRecord(weapons) &&
+            Object.keys(weapons).length <= MAX_GSI_WEAPONS)
+        );
+      });
+    },
+    { message: `Too many weapons in a player record (max ${MAX_GSI_WEAPONS})` },
+  )
+  .refine(
+    (payload) => {
+      if (payload.grenades === undefined) return true;
+      if (!isPlainRecord(payload.grenades)) return false;
+      const entities = Object.values(payload.grenades);
+      if (entities.length > MAX_GSI_WORLD_GRENADES) return false;
+      let totalFlames = 0;
+      for (const entity of entities) {
+        if (!isPlainRecord(entity)) return false;
+        const flames = entity.flames;
+        if (flames === undefined) continue;
+        if (!isPlainRecord(flames)) return false;
+        const count = Object.keys(flames).length;
+        if (count > MAX_GSI_FLAMES_PER_GRENADE) return false;
+        totalFlames += count;
+        if (totalFlames > MAX_GSI_TOTAL_FLAMES) return false;
+      }
+      return true;
+    },
+    { message: 'Too many world grenades or flames in GSI payload' },
   );
 
 export type GsiPayload = z.infer<typeof gsiPayloadSchema>;

@@ -51,6 +51,16 @@ function reasonForRound(
   if (typeof direct === 'string' && direct) return direct;
 
   if (round > maxRounds) {
+    // Only use the relative key when the map looks like a reset-key overtime
+    // map (all keys are overtime-relative). A global-keyed map containing
+    // regulation history must not reuse round 1's outcome for round 25.
+    const numericKeys = Object.keys(roundWins)
+      .map((key) => Number(key))
+      .filter((key) => Number.isInteger(key) && key > 0);
+    const looksReset =
+      numericKeys.length > 0 &&
+      numericKeys.every((key) => key <= OVERTIME_MAX_ROUNDS);
+    if (!looksReset) return undefined;
     const intoOvertime = round - maxRounds;
     const key = ((intoOvertime - 1) % OVERTIME_MAX_ROUNDS) + 1;
     const relative = roundWins[String(key)];

@@ -13,6 +13,7 @@
  *   public/...                         Vite overlay build (apps/server/public)
  *   assets/README.md, manifest.example.json   local-assets seed only; real
  *                                      photos/logos are NOT bundled
+ *   LICENSE, THIRD_PARTY_NOTICES.md, licenses/  project and dependency notices
  *   gsi/gamestate_integration_chudhud.cfg    GSI config for first-run setup
  *
  * The server resolves ../public, ../assets and ../data relative to
@@ -24,13 +25,16 @@
  *   .\node_modules\electron\dist\electron.exe dist\package-resources\server\server.mjs
  */
 
-import { cp, mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { cp, mkdir, readdir, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { prepareOwnedDirectory } from '../scripts/lib/safe-dir.mjs';
+import { stageNotices } from './notices.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUTPUT_MARKER = '.chudhud-build-output';
 
 // express's CJS dependencies (depd) call require() on Node builtins at
 // runtime. In an ESM bundle esbuild's shim throws "Dynamic require of ... is
@@ -59,19 +63,6 @@ function parseOut(argv) {
   return path.resolve(process.cwd(), out);
 }
 
-async function assertSafeOutDir(out) {
-  if (out === ROOT || path.dirname(out) === out) {
-    throw new Error(`Refusing to use ${out} as the output directory`);
-  }
-  if (!existsSync(out)) return;
-  // Only ever delete a directory that looks like previous build output.
-  for (const marker of ['.git', 'package.json', 'package-lock.json']) {
-    if (existsSync(path.join(out, marker))) {
-      throw new Error(`Refusing to clean ${out}: it contains ${marker}`);
-    }
-  }
-}
-
 async function dirSummary(dir) {
   let files = 0;
   let bytes = 0;
@@ -91,7 +82,6 @@ async function dirSummary(dir) {
 
 async function main() {
   const out = parseOut(process.argv.slice(2));
-  await assertSafeOutDir(out);
 
   const publicDir = path.join(ROOT, 'apps', 'server', 'public');
   const publicIndex = path.join(publicDir, 'index.html');
@@ -101,8 +91,11 @@ async function main() {
     );
   }
 
-  await rm(out, { recursive: true, force: true });
-  await mkdir(out, { recursive: true });
+  prepareOwnedDirectory(out, {
+    marker: OUTPUT_MARKER,
+    markerContent: 'chudhud packaged resources\n',
+    protectedPaths: [ROOT, path.join(ROOT, '.git'), process.cwd()],
+  });
 
   // 1. Server bundle.
   await mkdir(path.join(out, 'server'), { recursive: true });
@@ -135,7 +128,10 @@ async function main() {
     }
   }
 
-  // 4. GSI config for first-run setup (scripts/install-gsi.ps1).
+  // 4. Project notices and bundled npm dependency license inventory.
+  await stageNotices(ROOT, out);
+
+  // 5. GSI config for first-run setup (scripts/install-gsi.ps1).
   const gsiOut = path.join(out, 'gsi');
   await mkdir(gsiOut, { recursive: true });
   await cp(
@@ -146,7 +142,7 @@ async function main() {
   // Summary.
   const total = await dirSummary(out);
   console.log(`Staged ChudHUD package resources in ${out}`);
-  for (const name of ['server', 'public', 'assets', 'gsi']) {
+  for (const name of ['server', 'public', 'assets', 'licenses', 'gsi']) {
     const summary = await dirSummary(path.join(out, name));
     console.log(
       `  ${name.padEnd(7)} ${String(summary.files).padStart(3)} file(s)  ${(summary.bytes / 1024).toFixed(1)} KB`,

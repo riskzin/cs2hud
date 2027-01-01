@@ -188,6 +188,36 @@ describe('round history', () => {
     assert.equal(history[0].method, 'elimination');
   });
 
+  it('does not reuse round 1 when global round_wins omits the overtime key', () => {
+    const history = updateRoundHistory(
+      [],
+      snapshot({
+        round: 25,
+        scoreA: 12,
+        scoreB: 13,
+        bomb: { state: 'carried', countdown: 0 },
+      }),
+      snapshot({
+        round: 25,
+        scoreA: 12,
+        scoreB: 14,
+        bomb: { state: 'carried', countdown: 0 },
+      }),
+      raw({
+        map: {
+          round_wins: {
+            '1': 't_win_defuse',
+            '24': 'ct_win_elimination',
+          },
+        },
+        round: {},
+      }),
+    );
+    assert.equal(history[0].winner, 'b');
+    assert.equal(history[0].method, 'unknown');
+    assert.equal(history[0].reason, undefined);
+  });
+
   it('ignores a reason whose side disagrees with the scoreboard winner', () => {
     const history = updateRoundHistory(
       [],

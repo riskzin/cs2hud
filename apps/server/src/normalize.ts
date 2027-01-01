@@ -1,5 +1,8 @@
 import {
   CT_COLOR,
+  MAX_GSI_FLAMES_PER_GRENADE,
+  MAX_GSI_WEAPONS,
+  MAX_GSI_WORLD_GRENADES,
   T_COLOR,
   emptyGrenades,
   mapDisplayName,
@@ -31,6 +34,41 @@ import {
 
 type AnyRecord = Record<string, any>;
 export type TeamAssignment = Record<string, 'a' | 'b'>;
+
+export const MAX_TEAM_ASSIGNMENTS = 64;
+
+/**
+ * Keep sticky team assignments bounded and deterministic. Current roster IDs
+ * are retained first; remaining slots preserve the oldest prior assignments.
+ */
+export function boundTeamAssignment(
+  source: Record<string, unknown>,
+  priorityIds: Iterable<string> = [],
+): TeamAssignment {
+  const result: TeamAssignment = {};
+  let count = 0;
+  const add = (steamId: string, team: unknown) => {
+    if (count >= MAX_TEAM_ASSIGNMENTS) return;
+    if (team !== 'a' && team !== 'b') return;
+    if (
+      steamId === '__proto__' ||
+      steamId === 'constructor' ||
+      steamId === 'prototype'
+    ) {
+      return;
+    }
+    if (Object.prototype.hasOwnProperty.call(result, steamId)) return;
+    result[steamId] = team;
+    count += 1;
+  };
+  for (const steamId of priorityIds) {
+    add(steamId, source[steamId]);
+  }
+  for (const [steamId, team] of Object.entries(source)) {
+    add(steamId, team);
+  }
+  return result;
+}
 
 const WEAPON_ORDER: Record<WeaponKind, number> = {
   rifle: 0,
@@ -191,7 +229,7 @@ function readWeapons(raw: AnyRecord | undefined): Weapon[] {
 
   const weapons: Weapon[] = [];
 
-  for (const value of Object.values(raw)) {
+  for (const value of Object.values(raw).slice(0, MAX_GSI_WEAPONS)) {
     if (!value || typeof value !== 'object') continue;
     const entry = value as AnyRecord;
     const name = weaponDisplayName(str(entry.name));
@@ -338,8 +376,14 @@ function teamNameForSide(
   return side;
 }
 
-function scoreForSide(rawMap: AnyRecord, side: Side): number {
-  return num(side === 'CT' ? rawMap.team_ct?.score : rawMap.team_t?.score, 0);
+function scoreForSide(
+  rawMap: AnyRecord,
+  side: Side,
+  fallback: number,
+): number {
+  const team = side === 'CT' ? rawMap.team_ct : rawMap.team_t;
+  const score = optionalNum(team?.score);
+  return score !== undefined ? score : fallback;
 }
 
 function seriesWinsForSide(rawMap: AnyRecord, side: Side): number | undefined {
@@ -348,9 +392,11 @@ function seriesWinsForSide(rawMap: AnyRecord, side: Side): number | undefined {
 }
 
 /** CS2 loss bonus: 1400, 1900, 2400, 2900, 3400 for 0–4+ straight losses. */
-function lossBonusForSide(rawMap: AnyRecord, side: Side): number {
+function lossBonusForSide(rawMap: AnyRecord, side: Side): number | undefined {
   const team = side === 'CT' ? rawMap.team_ct : rawMap.team_t;
-  const streak = Math.min(4, Math.max(0, num(team?.consecutive_round_losses, 0)));
+  const streakValue = optionalNum(team?.consecutive_round_losses);
+  if (streakValue === undefined) return undefined;
+  const streak = Math.min(4, Math.max(0, Math.floor(streakValue)));
   return 1400 + streak * 500;
 }
 
@@ -362,7 +408,7 @@ function makeTeam(
   players: PlayerState[],
   previousTeam: TeamState | undefined,
   seriesScore: number | undefined,
-  lossBonus: number,
+  lossBonus: number | undefined,
   timeoutsRemaining: number | undefined,
 ): TeamState {
   const sorted = [...players].sort(
@@ -386,7 +432,7 @@ function makeTeam(
       (sum, player) => sum + (player.equipValue ?? 0),
       0,
     ),
-    lossBonus,
+    lossBonus: lossBonus ?? previousTeam?.lossBonus ?? 1400,
     alive: sorted.filter((player) => player.alive).length,
     ...(timeoutsRemaining !== undefined ? { timeoutsRemaining } : {}),
   };
@@ -474,9 +520,8 @@ function vectorDistance(a: Vec3, b: Vec3): number {
 
 /**
  * CS2 sometimes reports inferno flame positions wildly off target. The flame
- * entity id embeds a lower-precision position (same workaround as
- * drweissbrot/cs-hud, ISC), so fall back to it when the reported positions
- * disagree with the id by more than 512 units.
+ * entity id embeds a lower-precision position, so fall back to it when the
+ * reported positions disagree with the id by more than 512 units.
  */
 function flamePositionFromId(id: string): Vec3 | undefined {
   const parts = id
@@ -495,7 +540,7 @@ function readInfernoFlames(
   rawFlames: Record<string, unknown>,
   calibration: NonNullable<ReturnType<typeof calibrationFor>>,
 ): Array<{ x: number; y: number }> {
-  const entries = Object.entries(rawFlames).slice(0, 80);
+  const entries = Object.entries(rawFlames).slice(0, MAX_GSI_FLAMES_PER_GRENADE);
   if (entries.length === 0) return [];
 
   const reported = entries.map(([flameId, value]) => ({
@@ -535,7 +580,7 @@ function readWorldGrenades(
   const sideBySteam = new Map(players.map((player) => [player.steamId, player.team]));
   const grenades: WorldGrenade[] = [];
 
-  for (const [id, entity] of Object.entries(raw)) {
+  for (const [id, entity] of Object.entries(raw).slice(0, MAX_GSI_WORLD_GRENADES)) {
     const type = WORLD_GRENADE_TYPES[str(entity?.type).toLowerCase()];
     if (!type) continue;
 
@@ -598,29 +643,68 @@ export function normalizeGsi(
       : Object.keys(rawPlayer).length > 0
         ? { [str(rawPlayer.steamid, 'focus')]: rawPlayer }
         : {};
+  const hasPlayerSection = Object.keys(rawPlayers).length > 0;
+  const hasMapSection = raw.map !== undefined && Object.keys(rawMap).length > 0;
+  const hasRoundSection =
+    raw.round !== undefined && Object.keys(rawRound).length > 0;
+  const hasBombSection =
+    raw.bomb !== undefined && Object.keys(rawBomb).length > 0;
+  const hasPhaseSection =
+    raw.phase_countdowns !== undefined &&
+    Object.keys(raw.phase_countdowns ?? {}).length > 0;
+  const hasGrenadeSection = raw.grenades !== undefined;
 
   /*
-   * CS2 sends heartbeat/transition packets with no player data (observed at
-   * demo startup and between maps). Rebuilding from those would blank the
-   * whole HUD, so keep the last good snapshot instead.
+   * GSI sends content-free heartbeats. Keep the last good snapshot for those,
+   * but process any supplied map/round/phase/bomb/grenade section even when
+   * the packet has no player data.
    */
-  if (Object.keys(rawPlayers).length === 0 && previous) {
+  if (
+    previous &&
+    !hasPlayerSection &&
+    !hasMapSection &&
+    !hasRoundSection &&
+    !hasBombSection &&
+    !hasPhaseSection &&
+    !hasGrenadeSection
+  ) {
     return { state: previous, assignment: previousAssignment };
   }
 
-  const mapName = str(rawMap.name, previous?.match.mapName ?? 'de_unknown');
+  const packetMapName = str(rawMap.name).trim();
+  const mapName =
+    packetMapName || previous?.match.mapName || 'de_unknown';
   const calibration = calibrationFor(mapName);
+  const mapChanged = Boolean(previous && previous.match.mapName !== mapName);
+  const sameMapAsPrevious = !previous || !mapChanged;
 
   /*
    * Team identity is sticky. We assign each SteamID to team A or B once,
    * then keep that assignment across halftime side swaps. This prevents
    * the left/right strips from swapping when CT/T switch.
    */
-  const assignment: TeamAssignment = { ...previousAssignment };
-  const firstAssignment = Object.keys(previousAssignment).length === 0;
+  const baseAssignment: TeamAssignment = { ...previousAssignment };
+  if (previous) {
+    for (const team of [previous.teams.a, previous.teams.b]) {
+      for (const player of team.players) {
+        if (!baseAssignment[player.steamId]) {
+          baseAssignment[player.steamId] = team.id;
+        }
+      }
+    }
+  }
+  const assignment: TeamAssignment = { ...baseAssignment };
+  const firstAssignment = Object.keys(baseAssignment).length === 0;
 
   for (const [steamId, rawP] of Object.entries(rawPlayers)) {
-    if (assignment[steamId]) continue;
+    if (
+      steamId === '__proto__' ||
+      steamId === 'constructor' ||
+      steamId === 'prototype' ||
+      Object.prototype.hasOwnProperty.call(assignment, steamId)
+    ) {
+      continue;
+    }
 
     const side: Side = rawP.team === 'T' ? 'T' : 'CT';
 
@@ -646,33 +730,50 @@ export function normalizeGsi(
     }
   }
 
-  const players = Object.entries(rawPlayers).map(([steamId, rawP]) => {
-    const player = readPlayer(
-      steamId,
-      rawP,
-      'CT',
-      previousSlots.get(steamId) ?? 0,
-    );
-    if (calibration && player.worldPosition) {
-      const heading = headingFromForward(rawP.forward);
-      player.radar = {
-        ...radarPoint(calibration, player.worldPosition),
-        ...(heading !== undefined ? { angle: heading } : {}),
-      };
-    }
-    return player;
-  });
+  let players: PlayerState[];
+  if (hasPlayerSection) {
+    players = Object.entries(rawPlayers).map(([steamId, rawP]) => {
+      const player = readPlayer(
+        steamId,
+        rawP,
+        'CT',
+        previousSlots.get(steamId) ?? 0,
+      );
+      if (calibration && player.worldPosition) {
+        const heading = headingFromForward(rawP.forward);
+        player.radar = {
+          ...radarPoint(calibration, player.worldPosition),
+          ...(heading !== undefined ? { angle: heading } : {}),
+        };
+      }
+      return player;
+    });
+  } else {
+    players = previous
+      ? [previous.teams.a, previous.teams.b].flatMap((team) =>
+          team.players.map((player) => structuredClone(player)),
+        )
+      : [];
+  }
 
-  const grenades = readWorldGrenades(
-    (raw.grenades ?? {}) as Record<string, AnyRecord>,
-    players,
-    calibration,
+  const boundedAssignment = boundTeamAssignment(
+    assignment,
+    hasPlayerSection
+      ? Object.keys(rawPlayers)
+      : players.map((player) => player.steamId),
   );
 
-  const aPlayers = players.filter((player) => assignment[player.steamId] === 'a');
-  const bPlayers = players.filter((player) => assignment[player.steamId] === 'b');
+  const aPlayers = players.filter(
+    (player) => boundedAssignment[player.steamId] === 'a',
+  );
+  const bPlayers = players.filter(
+    (player) => boundedAssignment[player.steamId] === 'b',
+  );
 
-  const aSide = majoritySide(aPlayers, previous?.teams.a.side ?? 'CT');
+  const fallbackASide = previous?.teams.a.side ?? 'CT';
+  const aSide = hasPlayerSection
+    ? majoritySide(aPlayers, fallbackASide)
+    : fallbackASide;
   const bSide: Side = aSide === 'CT' ? 'T' : 'CT';
 
   const aName = teamNameForSide(rawMap, aSide, previous?.teams.a.name);
@@ -682,7 +783,7 @@ export function normalizeGsi(
     'a',
     aName,
     aSide,
-    scoreForSide(rawMap, aSide),
+    scoreForSide(rawMap, aSide, previous?.teams.a.score ?? 0),
     aPlayers,
     previous?.teams.a,
     seriesWinsForSide(rawMap, aSide),
@@ -693,7 +794,7 @@ export function normalizeGsi(
     'b',
     bName,
     bSide,
-    scoreForSide(rawMap, bSide),
+    scoreForSide(rawMap, bSide, previous?.teams.b.score ?? 0),
     bPlayers,
     previous?.teams.b,
     seriesWinsForSide(rawMap, bSide),
@@ -702,10 +803,7 @@ export function normalizeGsi(
   );
 
   const focusFromPacket = str(rawPlayer.steamid);
-  const focusCandidates = [
-    focusFromPacket,
-    previous?.focusSteamId ?? '',
-  ];
+  const focusCandidates = [focusFromPacket, previous?.focusSteamId ?? ''];
   let focusSteamId = focusCandidates.find(
     (candidate) =>
       candidate && players.some((player) => player.steamId === candidate),
@@ -732,82 +830,127 @@ export function normalizeGsi(
     rawMaxRounds !== undefined && rawMaxRounds > 0
       ? Math.max(1, Math.floor(rawMaxRounds))
       : Math.max(1, previous?.maxRounds ?? 24);
-  const phaseSource = str(
-    rawPhase.phase,
-    str(rawRound.phase, str(rawMap.phase, '')),
-  );
-  const phase = normalizePhase(phaseSource);
-  const sameMapAsPrevious = !previous || previous.match.mapName === mapName;
+  const hasPhaseField =
+    Object.prototype.hasOwnProperty.call(rawPhase, 'phase') ||
+    Object.prototype.hasOwnProperty.call(rawRound, 'phase') ||
+    Object.prototype.hasOwnProperty.call(rawMap, 'phase');
+  const explicitPhase = Object.prototype.hasOwnProperty.call(rawPhase, 'phase')
+    ? str(rawPhase.phase)
+    : Object.prototype.hasOwnProperty.call(rawRound, 'phase')
+      ? str(rawRound.phase)
+      : str(rawMap.phase);
+  const phase = hasPhaseField
+    ? normalizePhase(explicitPhase)
+    : previous?.phase ?? 'unknown';
+  const rawPhaseName = str(rawPhase.phase).toLowerCase();
+  const timeoutSide: Side | undefined =
+    rawPhaseName === 'timeout_ct'
+      ? 'CT'
+      : rawPhaseName === 'timeout_t'
+        ? 'T'
+        : phase === 'paused' && previous?.phase === 'paused'
+          ? previous.timeoutSide
+          : undefined;
   const mapPhase =
     str(rawMap.phase) || (sameMapAsPrevious ? previous?.mapPhase : undefined);
-  const timeoutSide: Side | undefined =
-    rawPhase.phase === 'timeout_ct'
-      ? 'CT'
-      : rawPhase.phase === 'timeout_t'
-        ? 'T'
-        : undefined;
   const roundLocked =
-    phaseSource.toLowerCase() === 'over' ||
+    explicitPhase.toLowerCase() === 'over' ||
+    phase === 'over' ||
     phase === 'gameover' ||
     mapPhase === 'gameover';
   const round =
     rawMapRound !== undefined
       ? Math.max(0, Math.floor(rawMapRound)) + (roundLocked ? 0 : 1)
-      : num(rawRound.round, previous?.round ?? 0);
-  const phaseEndsIn = Math.max(0, num(rawPhase.phase_ends_in, 0));
+      : rawRound.round !== undefined
+        ? num(rawRound.round, previous?.round ?? 0)
+        : previous?.round ?? 0;
+  const rawPhaseEndsIn = optionalNum(rawPhase.phase_ends_in);
+  const phaseEndsIn =
+    rawPhaseEndsIn !== undefined
+      ? Math.max(0, rawPhaseEndsIn)
+      : previous && phase === previous.phase
+        ? previous.phaseEndsIn
+        : 0;
 
   /*
    * GSI bomb states include `defusing` and `planting` in addition to the base
    * states. Defusing maps onto the planted bomb (timer + radar keep showing)
    * with a flag; planting maps onto carried with a flag.
    */
-  const rawBombState = str(rawBomb.state, 'unknown').toLowerCase();
-  const bombDefusing = rawBombState === 'defusing';
-  const bombPlanting = rawBombState === 'planting';
-  const bombStatus = normalizeBomb(
-    bombDefusing ? 'planted' : bombPlanting ? 'carried' : rawBombState,
-  );
-
-  // GSI briefly omits bomb.countdown around a defuse being cut off or the
-  // explosion; estimate the remaining time from the previous snapshot.
-  const rawBombCountdown = optionalNum(rawBomb.countdown);
-  let bombCountdown: number;
-  if (rawBombCountdown !== undefined) {
-    bombCountdown = Math.max(0, rawBombCountdown);
-  } else if (
-    bombStatus === 'planted' &&
-    previous &&
-    previous.bomb.state === 'planted' &&
-    previous.bomb.countdown > 0
-  ) {
-    const elapsed = Math.max(0, (now - previous.updatedAt) / 1000);
-    bombCountdown = Math.max(0, previous.bomb.countdown - elapsed);
+  let bomb: BombState;
+  const explicitBombState = str(rawBomb.state).trim().toLowerCase();
+  if (!explicitBombState && previous && !mapChanged) {
+    bomb = structuredClone(previous.bomb);
+    const rawCountdown = optionalNum(rawBomb.countdown);
+    if (rawCountdown !== undefined && bomb.state === 'planted') {
+      bomb.countdown = Math.max(0, rawCountdown);
+    }
   } else {
-    bombCountdown = 0;
+    const rawBombState = explicitBombState || 'unknown';
+    const bombDefusing = rawBombState === 'defusing';
+    const bombPlanting = rawBombState === 'planting';
+    const bombStatus = normalizeBomb(
+      bombDefusing ? 'planted' : bombPlanting ? 'carried' : rawBombState,
+    );
+
+    // GSI briefly omits bomb.countdown around a defuse being cut off or the
+    // explosion; estimate the remaining time from the previous snapshot.
+    const rawBombCountdown = optionalNum(rawBomb.countdown);
+    let bombCountdown: number;
+    if (rawBombCountdown !== undefined) {
+      bombCountdown = Math.max(0, rawBombCountdown);
+    } else if (
+      bombStatus === 'planted' &&
+      previous &&
+      sameMapAsPrevious &&
+      previous.bomb.state === 'planted' &&
+      previous.bomb.countdown > 0
+    ) {
+      const elapsed = Math.max(0, (now - previous.updatedAt) / 1000);
+      bombCountdown = Math.max(0, previous.bomb.countdown - elapsed);
+    } else {
+      bombCountdown = 0;
+    }
+
+    const bombCarrier = players.find(
+      (player) => player.steamId === str(rawBomb.player),
+    );
+    const bombWorld =
+      parsePosition(rawBomb.position) ?? bombCarrier?.worldPosition;
+    const previousPlanted =
+      previous && sameMapAsPrevious && previous.bomb.state === 'planted'
+        ? previous.bomb
+        : undefined;
+    const radar =
+      calibration && bombWorld
+        ? radarPoint(calibration, bombWorld)
+        : previousPlanted?.radar;
+    const site =
+      bombStatus === 'planted'
+        ? calibration && bombWorld
+          ? inferBombSite(calibration, bombWorld)
+          : previousPlanted?.site
+        : undefined;
+
+    bomb = {
+      state: bombStatus,
+      countdown: bombCountdown,
+      ...(bombDefusing ? { defusing: true } : {}),
+      ...(bombPlanting ? { planting: true } : {}),
+      ...(radar ? { radar } : {}),
+      ...(site ? { site } : {}),
+    };
   }
 
-  const bombCarrier = players.find(
-    (player) => player.steamId === str(rawBomb.player),
-  );
-  const bombWorld =
-    parsePosition(rawBomb.position) ?? bombCarrier?.worldPosition;
-
-  const bomb: BombState = {
-    state: bombStatus,
-    countdown: bombCountdown,
-    ...(bombDefusing ? { defusing: true } : {}),
-    ...(bombPlanting ? { planting: true } : {}),
-    ...(calibration && bombWorld
-      ? {
-          radar: radarPoint(calibration, bombWorld),
-          // GSI does not expose the planted site; infer it from the bomb
-          // position against the map's bombsite volumes.
-          ...(bombStatus === 'planted'
-            ? { site: inferBombSite(calibration, bombWorld) }
-            : {}),
-        }
-      : {}),
-  };
+  const grenades = hasGrenadeSection
+    ? readWorldGrenades(
+        (raw.grenades ?? {}) as Record<string, AnyRecord>,
+        players,
+        calibration,
+      )
+    : sameMapAsPrevious
+      ? structuredClone(previous?.grenades ?? [])
+      : [];
 
   const previousMatch = previous?.match;
   const veto: VetoStep[] = previousMatch?.veto ?? [];
@@ -827,7 +970,6 @@ export function normalizeGsi(
           ? 'BO5'
           : undefined;
 
-  const mapChanged = Boolean(previousMatch && previousMatch.mapName !== mapName);
   const format = formatFromGsi ?? previousMatch?.format ?? 'BO1';
   // A BO1 has no second map; only series formats advance on a map change.
   const mapNumber =
@@ -840,7 +982,7 @@ export function normalizeGsi(
         : 1;
 
   return {
-    assignment,
+    assignment: boundedAssignment,
     state: {
       source: 'gsi',
       updatedAt: now,
@@ -864,7 +1006,9 @@ export function normalizeGsi(
         sponsor: previousMatch?.sponsor,
       },
       bomb,
-      roundHistory: previous?.roundHistory ?? [],
+      roundHistory: sameMapAsPrevious
+        ? structuredClone(previous?.roundHistory ?? [])
+        : [],
       grenades,
     },
   };

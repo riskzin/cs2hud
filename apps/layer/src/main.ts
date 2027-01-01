@@ -106,7 +106,12 @@ function hardenContents(contents: Electron.WebContents): void {
     try {
       const next = new URL(target);
       if (next.protocol === 'http:' || next.protocol === 'https:') {
-        void shell.openExternal(next.toString());
+        void shell.openExternal(next.toString()).catch((error) => {
+          console.warn(
+            `[${mode}] could not open external URL:`,
+            error instanceof Error ? error.message : error,
+          );
+        });
       }
     } catch {
       // Malformed or non-http(s) URLs are simply denied.
@@ -137,6 +142,13 @@ function targetDisplay() {
 
 function load(win: BrowserWindow): void {
   let retryTimer: NodeJS.Timeout | null = null;
+  const startLoad = () => {
+    if (win.isDestroyed()) return;
+    void win.loadURL(url).catch(() => {
+      // did-fail-load owns logging/retry; consume the rejected promise so an
+      // offline server cannot become an unhandled rejection.
+    });
+  };
   win.webContents.on('did-finish-load', () => {
     if (!retryTimer) return;
     clearTimeout(retryTimer);
@@ -148,10 +160,10 @@ function load(win: BrowserWindow): void {
     console.error(`[${mode}] load failed (${code} ${description}); retrying in 3s`);
     retryTimer = setTimeout(() => {
       retryTimer = null;
-      if (!win.isDestroyed()) void win.loadURL(url);
+      startLoad();
     }, 3000);
   });
-  void win.loadURL(url);
+  startLoad();
 }
 
 function createLayer(): BrowserWindow {
